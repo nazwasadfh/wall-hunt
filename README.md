@@ -173,7 +173,9 @@ wall-hunt daemon scene.lwall --accent-from-ii --accent-strength 0.6
   `primary` and `secondary` from
   `~/.local/state/quickshell/user/generated/colors.json`, the colours the
   shell generated for its own UI, whatever they came from (Material You from
-  the wallpaper or from a seed colour, or a named scheme).
+  the wallpaper or from a seed colour, or a named scheme). Those are pastel
+  UI colours, so the scene keeps their hue but pushes saturation and
+  brightness up, to read as a strong accent on the engraving.
   - With Material You colours taken from the wallpaper itself, the scene is
     tinted with its own lavender. The violet cast of the scenes is there so
     that the shell gets a violet palette (primary about `#cfbdfe`) instead of
@@ -350,7 +352,9 @@ Under the hood it calls II's own
 `switchwall.sh --scheme-name clear --color HEX --noswitch` (or `--noswitch
 --image <current wallpaper>` for `wallpaper`), so the wallpaper is left
 alone: a running scene is not restarted, it only fades to the new accents.
-Set `II_DIR` to point it at another quickshell config.
+It works on the quickshell config `install.sh` patched; run from the repo
+without installing, it uses the config quickshell is running. Set `II_DIR`
+to point it at another one.
 
 ### Other shells and compositors
 

@@ -25,9 +25,23 @@
 
 set -euo pipefail
 
-# install.sh fills in the config it patched; II_DIR in the environment wins.
+# The quickshell config to use: II_DIR from the environment, else the one
+# install.sh filled in, else the config quickshell is running now, else the
+# default ~/.config/quickshell/ii.
+running_config() {
+    local line dir
+    while read -r line; do
+        dir=$(sed -nE 's/.*(^| )-[cp] +([^ ]+).*/\2/p' <<< "$line")
+        dir="${dir%/}"
+        [[ "$dir" != /* ]] && dir="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/$dir"
+        [[ -x "$dir/scripts/colors/switchwall.sh" ]] && { echo "$dir"; return; }
+    done < <(pgrep -a -x 'qs|quickshell' 2>/dev/null)
+}
 DEFAULT_II_DIR="@II_DIR@"
-[[ "$DEFAULT_II_DIR" == "@II_DIR""@" ]] && DEFAULT_II_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/ii"
+if [[ "$DEFAULT_II_DIR" == "@II_DIR""@" ]]; then
+    DEFAULT_II_DIR="$(running_config)"
+    DEFAULT_II_DIR="${DEFAULT_II_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/ii}"
+fi
 II_DIR="${II_DIR:-$DEFAULT_II_DIR}"
 SWITCHWALL="$II_DIR/scripts/colors/switchwall.sh"
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/config.json"

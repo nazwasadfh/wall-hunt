@@ -79,7 +79,24 @@ fn ii_accent() -> Option<Pair> {
     let colors: serde_json::Value = serde_json::from_slice(&std::fs::read(ii_colors()).ok()?).ok()?;
     let get = |k: &str| colors[k].as_str().and_then(|s| hex(s).ok());
     let primary = get("primary")?;
-    Some((primary, get("secondary").unwrap_or(primary)))
+    let secondary = get("secondary").unwrap_or(primary);
+    Some((vivid(primary), vivid(secondary)))
+}
+
+/// Material You colours are pastel, made for text and UI. As an accent on an
+/// engraving they look washed out, so keep the hue and push saturation and
+/// brightness up. Near-greys stay grey: their hue means nothing.
+fn vivid(c: [f32; 3]) -> [f32; 3] {
+    let max = c[0].max(c[1]).max(c[2]);
+    let min = c[0].min(c[1]).min(c[2]);
+    if max <= 0.0 || (max - min) / max < 0.04 {
+        return c;
+    }
+    let s = (max - min) / max;
+    let s2 = 1.0 - (1.0 - s) * 0.3;
+    let v2 = max.max(0.92);
+    // Rebuild from the hue: scale the colour's offset from its maximum.
+    c.map(|x| v2 * (1.0 - (max - x) / (max - min) * s2))
 }
 
 /// Smoothly follows the accent, so a theme change fades in.
