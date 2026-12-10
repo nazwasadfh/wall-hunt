@@ -203,6 +203,19 @@ pub struct Ring {
     /// Number of arcs the ring is broken into, 0 = full ring.
     pub arcs: u32,
     pub opacity: f32,
+    pub style: RingStyle,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RingStyle {
+    /// Tick marks, every fifth one longer, with a thin inner circle.
+    #[default]
+    Ticks,
+    /// Two thin concentric lines with small cross notches between them.
+    Hoop,
+    /// A string of beads, alternating large and small.
+    Beads,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -365,6 +378,7 @@ impl Default for Ring {
             speed: 4.0,
             arcs: 3,
             opacity: 0.8,
+            style: RingStyle::Ticks,
         }
     }
 }

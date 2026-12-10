@@ -1165,7 +1165,7 @@ impl World {
                             Vec2::splat(ext),
                             0.0,
                             [r.radius, ticks, r.tick_length, phase],
-                            [r.arcs as f32, -self.t * r.speed.to_radians() * 0.6, r.opacity, 0.0],
+                            [r.arcs as f32, -self.t * r.speed.to_radians() * 0.6, r.opacity, r.style as u32 as f32],
                             1.0,
                         );
                     }

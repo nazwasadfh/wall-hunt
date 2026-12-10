@@ -74,7 +74,7 @@ hold elements:
 | `skull` | engraved skull with ember eyes | eyes follow the cursor and glow brighter nearby; jaw snaps on click |
 | `branches` | a branching tree grown from a seed, with leaves | grows in on start, sways, bends away from the cursor; shockwaves shake it and tear leaves off, which fall and grow back |
 | `arm` | skeletal arm and hand (2-bone IK) | reaches for the cursor, fingers close when close; flinches from shockwaves |
-| `ring` | rotating ring of tick marks, optionally broken into arcs | none |
+| `ring` | rotating ring, optionally broken into arcs; `style` is `ticks`, `hoop` (double line with notches) or `beads` | none |
 | `rays` | streaks flying outward from a center | speed up after lightning |
 | `particles` | falling leaves or rising ash | blown by fast cursor movement and by shockwaves |
 | `lightning` | random strikes with a screen flash | with `click = "lightning"`, a click strikes at the cursor |

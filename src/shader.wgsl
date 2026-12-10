@@ -682,13 +682,39 @@ fn shade_ring(in: VOut, px: f32) -> vec4<f32> {
     let a = atan2(in.local.y, in.local.x);
     let turn = a / (2.0 * PI) + 0.5;
     let idx = turn * ticks + in.p0.w;
-    let major = step(fract(floor(idx) / 5.0), 0.01);
-    let len = tl * (1.0 + major * 0.8);
-    let band = smoothstep(px, -px, abs(r - (radius - len * 0.5)) - len * 0.5);
-    let tick = smoothstep(0.34 + px, 0.34 - px, abs(fract(idx) - 0.5) * 2.0 - 0.0) ;
-    var v = band * (1.0 - tick);
-    // Thin inner circle.
-    v = max(v, smoothstep(px * 1.2, 0.0, abs(r - (radius - tl * 2.6))) * 0.7);
+    let style = in.p1.w;
+    // Angular anti-aliasing width, in units of one tick cell.
+    let aa_a = px * ticks / (2.0 * PI * max(r, 1.0));
+    var v = 0.0;
+    if (style < 0.5) {
+        // Ticks.
+        let major = step(fract(floor(idx) / 5.0), 0.01);
+        let len = tl * (1.0 + major * 0.8);
+        let band = smoothstep(px, -px, abs(r - (radius - len * 0.5)) - len * 0.5);
+        let tick = smoothstep(0.34 + px, 0.34 - px, abs(fract(idx) - 0.5) * 2.0);
+        v = band * (1.0 - tick);
+        v = max(v, smoothstep(px * 1.2, 0.0, abs(r - (radius - tl * 2.6))) * 0.7);
+    } else if (style < 1.5) {
+        // Hoop: two lines, notches between them, a dotted line outside.
+        let outer = smoothstep(px * 1.4, 0.0, abs(r - radius));
+        let inner = smoothstep(px * 1.4, 0.0, abs(r - (radius - tl)));
+        let between = step(abs(r - (radius - tl * 0.5)), tl * 0.5);
+        let notch = smoothstep(0.05 + aa_a, 0.05 - aa_a, abs(fract(idx) - 0.5)) * between;
+        let dots = smoothstep(tl * 0.09 + px, tl * 0.09 - px,
+            length(vec2((fract(idx * 2.0) - 0.5) / (ticks * 2.0) * 2.0 * PI * r, r - (radius + tl * 0.6))));
+        v = max(max(outer, inner), max(notch * 0.8, dots * 0.7));
+    } else {
+        // Beads.
+        let big = step(0.5, fract(floor(idx) * 0.5));
+        let br = tl * mix(0.22, 0.4, big);
+        let along = (fract(idx) - 0.5) / ticks * 2.0 * PI * r;
+        let d = length(vec2(along, r - radius)) - br;
+        let bead = smoothstep(px, -px, d);
+        // Engraved shading: a dark crescent on each bead.
+        let shade = smoothstep(-br * 0.2, br * 0.6, along * 0.6 + (r - radius)) * 0.6;
+        v = bead * (1.0 - shade);
+        v = max(v, smoothstep(px, 0.0, abs(r - radius)) * 0.35);
+    }
     // Break the ring into arcs.
     let arcs = in.p1.x;
     if (arcs > 0.5) {
