@@ -284,7 +284,7 @@ y = 620.0
 depth = 4
 spread = 38.0
 falloff = 0.7
-leaf_density = 2.4
+leaf_density = 2.0
 leaf_size = 36.0
 grow_delay = 1.4
 grow_time = 3.5
@@ -320,15 +320,15 @@ y = 640.0
 depth = 3
 spread = 40.0
 falloff = 0.7
-leaf_density = 2.4
+leaf_density = 1.6
 leaf_size = 34.0
 grow_delay = 2.0
 grow_time = 3.5
 sway = 1.6
 gnarl = 24.0
 roots = [
-  { angle = -75.0, length = 170.0, thickness = 15.0 },
-  { angle = -125.0, length = 160.0, thickness = 13.0 },
+  { angle = -75.0, length = 130.0, thickness = 15.0 },
+  { angle = -125.0, length = 120.0, thickness = 13.0 },
 ]
 
 [[layer.element]]
