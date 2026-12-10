@@ -194,6 +194,13 @@ fn tint(c: vec3<f32>, k: f32) -> vec3<f32> {
     return tint_with(c, u.accent.rgb, k);
 }
 
+// A stronger tint: the accent with its saturation pushed by `sat` (1 = as is).
+fn tint_vivid(c: vec3<f32>, k: f32, sat: f32) -> vec3<f32> {
+    let w = vec3(0.299, 0.587, 0.114);
+    let acc = max(mix(vec3(dot(u.accent.rgb, w)), u.accent.rgb, sat), vec3(0.0));
+    return tint_with(c, acc, k);
+}
+
 // Shared final step: mix paper and ink, apply fog and opacity, premultiply.
 fn finish(paper_tone: f32, inkc: f32, cov: f32, style: vec4<f32>) -> vec4<f32> {
     var col = mix(u.paper.rgb * (0.78 + 0.22 * paper_tone) * style.w, u.ink.rgb, clamp(inkc, 0.0, 1.0));
@@ -239,7 +246,7 @@ fn shade_branch(in: VOut, px: f32) -> vec4<f32> {
     let cap = select(1.0, 0.0, p.x < -h);
     ink = max(ink, smoothstep(-ow - px, -ow + px, d) * cap);
     let fin = finish(light, ink, cov, in.style);
-    return vec4(tint(fin.rgb, 0.45), fin.a);
+    return vec4(tint(fin.rgb, 0.55), fin.a);
 }
 
 fn shade_leaf(in: VOut, px: f32) -> vec4<f32> {
@@ -268,7 +275,11 @@ fn shade_leaf(in: VOut, px: f32) -> vec4<f32> {
     let ow = max(1.2 * px, wid * 0.05);
     ink = max(ink, smoothstep(-ow - px, -ow + px, d));
     let fin = finish(tone, ink, cov, in.style);
-    return vec4(tint(fin.rgb, 0.8), fin.a);
+    // About a third of the leaves carry the accent much more strongly.
+    let vivid = step(0.68, hash21(vec2(in.seed * 13.7, 7.3)));
+    let plain = tint(fin.rgb, 0.9);
+    let strong = tint_vivid(fin.rgb * (1.0 + 0.3 * u.accent.w), 1.0, 1.6);
+    return vec4(mix(plain, strong, vivid), fin.a);
 }
 
 struct SkullSdf {
@@ -536,7 +547,7 @@ fn shade_heart(in: VOut, px_world: f32) -> vec4<f32> {
     let ow = 0.01;
     ink = max(ink, smoothstep(-ow - px, -ow + px, s.total));
     let fin = finish(light, ink, cov, in.style);
-    return vec4(tint(fin.rgb, 0.55), fin.a);
+    return vec4(tint(fin.rgb, 0.65), fin.a);
 }
 
 // ------------------------------------------------------------------ eye ----
@@ -611,9 +622,9 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
         let radial = lines(a / (2.0 * PI) * 110.0 + fib * 1.5, 0.75 - iris_light * 0.7);
         var iris_ink = max(radial, smoothstep(0.93, 0.99, ri));
         // Collarette: a wavy ring around the pupil.
-        let col_r = mix(0.32, 0.72, pupil) + 0.12 + 0.03 * sin(a * 14.0 + in.seed * 5.0);
+        let pr = mix(0.08, 0.78, pupil);
+        let col_r = min(pr + 0.13, 0.9) + 0.03 * sin(a * 14.0 + in.seed * 5.0);
         iris_ink = max(iris_ink, smoothstep(0.03, 0.0, abs(ri - col_r)) * 0.8);
-        let pr = mix(0.18, 0.6, pupil);
         iris_ink = max(iris_ink, smoothstep(pr + 0.02, pr - 0.02, ri));
         let m = smoothstep(1.0 + px / ir, 1.0 - px / ir, ri);
         ball_ink = mix(ball_ink, iris_ink, m);
@@ -635,8 +646,8 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     ink = max(ink, smoothstep(-0.01 - px, -0.01 + px, outer));
 
     var out = finish(tone, ink, cov_skin, in.style);
-    out = vec4(tint(out.rgb, 0.35), out.a);
-    out = vec4(tint(out.rgb, iris_m * in_open * 1.0), out.a);
+    out = vec4(tint(out.rgb, 0.45), out.a);
+    out = vec4(tint_vivid(out.rgb * (1.0 + 0.25 * iris_m * in_open * u.accent.w), iris_m * in_open, 1.5), out.a);
     // Lashes are light strokes against the dark background.
     let lash_col = mix(u.paper.rgb, u.bg.rgb, in.style.y) * 0.9;
     let la = lash * (1.0 - cov_skin) * in.style.z;
@@ -692,7 +703,7 @@ fn shade_bone(in: VOut, px: f32) -> vec4<f32> {
     let ow = max(1.3 * px, r * 0.12);
     ink = max(ink, smoothstep(-ow - px, -ow + px, d));
     let fin = finish(light, ink, cov, in.style);
-    return vec4(tint(fin.rgb, 0.55), fin.a);
+    return vec4(tint(fin.rgb, 0.65), fin.a);
 }
 
 fn shade_ring(in: VOut, px: f32) -> vec4<f32> {
@@ -742,7 +753,7 @@ fn shade_ring(in: VOut, px: f32) -> vec4<f32> {
         let m = sin(a * arcs + in.p1.y);
         v *= smoothstep(-0.55, -0.35, m);
     }
-    let col = tint(mix(u.paper.rgb, u.bg.rgb, in.style.y), 0.9);
+    let col = tint_vivid(mix(u.paper.rgb, u.bg.rgb, in.style.y), 1.0, 1.2);
     let alpha = v * in.style.z * in.p1.z;
     if (alpha <= 0.001) { discard; }
     return vec4(col * alpha, alpha);
@@ -776,7 +787,7 @@ fn shade_streak(in: VOut, px: f32) -> vec4<f32> {
     let d = abs(p.y) - width;
     let v = smoothstep(px + in.style.x, -px, d) * in.p0.z * pow(sin(PI * t), 0.5);
     if (v <= 0.002) { discard; }
-    let col = tint(mix(u.paper.rgb, u.bg.rgb, in.style.y), 0.85);
+    let col = tint(mix(u.paper.rgb, u.bg.rgb, in.style.y), 1.0);
     let a = v * in.style.z;
     return vec4(col * a, a * 0.6);
 }
