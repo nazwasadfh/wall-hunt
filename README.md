@@ -83,8 +83,11 @@ already running.
 
 ### Colour accents
 
-The scenes are monochrome. An accent lightly tints the iris, the rings, the
-glow, the click wave and the faint light pools in the background:
+The scenes are near-monochrome engravings with a slight violet cast, so a
+shell that takes Material You colours from the wallpaper gets a violet palette
+instead of the blue fallback it picks for grey images. An accent tints the
+iris and the rings most, then the glow, click wave, lightning, leaves, ash,
+bones, branches, eyelids and background, each lightly:
 
 ```sh
 wall-hunt daemon scene.lwall --accent '#c4a7e7,#ebbcba'   # primary, secondary

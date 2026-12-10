@@ -9,9 +9,10 @@ author = "wall-hunt"
 fps = 60
 
 [style]
-background = [0.008, 0.008, 0.010]
-paper = [0.80, 0.79, 0.76]
-ink = [0.010, 0.010, 0.012]
+# Slightly violet, so Material You colours taken from the wallpaper are too.
+background = [0.014, 0.010, 0.024]
+paper = [0.79, 0.76, 0.88]
+ink = [0.014, 0.010, 0.024]
 vignette = 0.8
 grain = 0.07
 hatch_density = 1.1

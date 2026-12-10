@@ -9,9 +9,10 @@ author = "wall-hunt"
 fps = 60
 
 [style]
-background = [0.010, 0.010, 0.012]
-paper = [0.86, 0.84, 0.80]
-ink = [0.012, 0.012, 0.014]
+# Slightly violet, so Material You colours taken from the wallpaper are too.
+background = [0.016, 0.011, 0.026]
+paper = [0.84, 0.80, 0.92]
+ink = [0.016, 0.011, 0.026]
 vignette = 0.7
 grain = 0.06
 hatch_density = 1.0
@@ -160,10 +161,10 @@ grow_time = 5.0
 sway = 1.3
 gnarl = 24.0
 roots = [
-  { angle = -150.0, length = 221.0, thickness = 18.0, offset = 200.0 },
-  { angle = -40.0,  length = 221.0, thickness = 18.0, offset = 190.0 },
-  { angle = 20.0,   length = 204.0, thickness = 16.0, offset = 230.0 },
-  { angle = 130.0,  length = 187.0, thickness = 16.0, offset = 150.0 },
+  { angle = -150.0, length = 371.0, thickness = 18.0, offset = 50.0 },
+  { angle = -40.0,  length = 366.0, thickness = 18.0, offset = 45.0 },
+  { angle = 20.0,   length = 374.0, thickness = 16.0, offset = 60.0 },
+  { angle = 130.0,  length = 297.0, thickness = 16.0, offset = 40.0 },
 ]
 
 # Independent trees around the eye, growing in from the frame edges.
