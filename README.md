@@ -42,6 +42,16 @@ Both scenes are in `scenes/`, as an editable TOML source and a packed
   engraved in place of the pupil. The lettering follows the gaze, grows and
   shrinks with the pupil, and hides under the lids when the eye blinks.
 
+Both scenes unfold when they start: the closed eye grows in and opens, the
+rings swing out around it one after another, and the trees grow from their
+trunks to their tips. When the wallpaper is stopped or replaced, the scene
+folds away in about 1.5 seconds: the trees pull back tips first, the rings
+collapse into the eye, and the eye closes and shrinks away.
+
+The bottom centre of the screen, under the eye, is kept almost empty, with
+only a few thin twigs, so desktop widgets such as an audio visualiser have a
+calm background.
+
 ## Why not video
 
 | | MP4 reference (15 s, 1080p) | `.lwall` scene |
@@ -87,6 +97,9 @@ wall-hunt info scenes/eye-of-yhwh.lwall
 # Render one frame to PNG without a window (thumbnails, tests).
 wall-hunt render scenes/eye-of-yhwh.lwall frame.png --time 8 --size 1920x1080 \
     --mouse -350,150 --click-at 7.9 --accent '#c4a7e7'
+
+# Render a frame of the fold-away animation: start folding at 8 s, show 8.5 s.
+wall-hunt render scenes/eye-of-yhwh.lwall fold.png --time 8.5 --close-at 8
 ```
 
 Commands that take a scene accept either a `.toml` source or a `.lwall`
@@ -134,6 +147,11 @@ How it behaves:
   wallpaper.
 - Only one daemon runs at a time. Its pid is kept in
   `$XDG_RUNTIME_DIR/wall-hunt.pid`, and `wall-hunt stop` uses it.
+- On SIGTERM, SIGINT or the IPC `quit` command the daemon plays the fold-away
+  animation and then exits. `wall-hunt stop` and `--replace` wait for that,
+  so a new scene starts unfolding only after the old one has folded. If
+  frames stop arriving (a monitor asleep, for example), the daemon quits
+  anyway after 2.5 seconds.
 
 ## Colour accents
 

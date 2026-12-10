@@ -22,6 +22,8 @@ pub struct World {
     fps: u32,
     t: f32,
     grow_t0: f32,
+    /// When the fold-away animation started, if it has.
+    closing: Option<f32>,
     mouse: Vec2,
     mouse_s: Vec2,
     mouse_vel: Vec2,
@@ -34,6 +36,14 @@ pub struct World {
 }
 
 const WAVE_SPEED: f32 = 1150.0;
+
+/// Length of the fold-away animation, in seconds.
+pub const FOLD_TIME: f32 = 1.5;
+
+fn ease(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
 const WAVE_LIFE: f32 = 1.5;
 
 struct WaveRt {
@@ -134,6 +144,10 @@ struct Out<'a> {
     off: Vec2,
     blur: f32,
     fog: f32,
+    /// How far the eye has unfolded: 0 hidden, 1 fully there.
+    show: f32,
+    /// Multiplies the opacity of everything pushed.
+    fade: f32,
 }
 
 impl Out<'_> {
@@ -148,7 +162,7 @@ impl Out<'_> {
             seed,
             p0,
             p1,
-            style: [self.blur, self.fog, opacity, 1.0],
+            style: [self.blur, self.fog, opacity * self.fade, 1.0],
         });
     }
 
@@ -323,9 +337,14 @@ impl EyeRt {
     }
 
     fn emit(&self, o: &mut Out) {
+        let show = o.show;
+        if show <= 0.001 {
+            return;
+        }
         let b = (self.blink_age / BLINK_TIME).clamp(0.0, 1.0);
-        let open = 1.0 - (PI * b).sin().max(0.0).powf(0.6);
-        let size = self.cfg.size;
+        // The lids part only once the eye has mostly grown in.
+        let open = (1.0 - (PI * b).sin().max(0.0).powf(0.6)) * smoothstep(0.35, 1.0, show);
+        let size = self.cfg.size * (0.55 + 0.45 * show);
         o.push(
             KIND_EYE,
             vec2(self.cfg.x, self.cfg.y),
@@ -334,18 +353,17 @@ impl EyeRt {
             self.cfg.seed as f32 * 0.37,
             [size, open, self.look.x, self.look.y],
             [self.pupil, if self.text.is_empty() { 0.0 } else { 1.0 }, 0.0, 0.0],
-            1.0,
+            smoothstep(0.0, 0.3, show),
         );
-        self.emit_text(o, open);
+        self.emit_text(o, open, size);
     }
 
     /// Lettering in place of the pupil: ink strokes that follow the iris and
     /// breathe with the pupil. The shader hides them under the lids.
-    fn emit_text(&self, o: &mut Out, open: f32) {
+    fn emit_text(&self, o: &mut Out, open: f32, size: f32) {
         if self.text.is_empty() {
             return;
         }
-        let size = self.cfg.size;
         let rot = self.cfg.rotation.to_radians();
         let axis = dir(rot);
         let perp = vec2(-axis.y, axis.x);
@@ -401,6 +419,8 @@ struct Seg {
     end: Vec2,
     angle: f32,
     vis: f32,
+    /// Growth order: 0 at the trunk base, near 1 at the last tips.
+    order: f32,
 }
 
 struct Leaf {
@@ -449,17 +469,23 @@ impl TreeGen<'_> {
     #[allow(clippy::too_many_arguments)]
     fn limb(&mut self, parent: Option<usize>, root_angle: f32, rel: f32, length: f32, thick: f32, level: u32, path: f32) {
         let cfg = self.cfg;
-        let n = ((length / 110.0) as usize).clamp(2, 6);
+        // Shorter segments, so limbs can curve instead of zigzag.
+        let n = ((length / 70.0) as usize).clamp(3, 9);
         let seg_len = length / n as f32;
         let gnarl = cfg.gnarl.to_radians();
+        // Each limb bends steadily one way (like a branch reaching for light),
+        // with smaller random kinks on top.
+        let curve = self.rng.sym(gnarl * 0.55) / n as f32 * 3.0;
+        let kink = gnarl * 0.45;
         let mut prev = parent;
-        let tip = thick * 0.62;
+        let tip = thick * self.rng.range(0.5, 0.72);
         for i in 0..n {
             let a = i as f32 / n as f32;
             let b = (i + 1) as f32 / n as f32;
-            let r0 = thick + (tip - thick) * a;
-            let r1 = thick + (tip - thick) * b;
-            let rel_i = if i == 0 { rel } else { self.rng.sym(gnarl) };
+            // Taper faster near the tip than near the base.
+            let taper = |x: f32| thick + (tip - thick) * x.powf(1.4);
+            let (r0, r1) = (taper(a), taper(b));
+            let rel_i = if i == 0 { rel } else { curve + self.rng.sym(kink) * self.rng.f() };
             let birth = path + seg_len * i as f32;
             let idx = self.segs.len();
             self.segs.push(Seg {
@@ -467,7 +493,7 @@ impl TreeGen<'_> {
                 root_angle,
                 root_off: self.root_off,
                 rel: rel_i,
-                len: seg_len * self.rng.range(0.85, 1.15),
+                len: seg_len * self.rng.range(0.75, 1.25),
                 r0,
                 r1,
                 birth,
@@ -480,11 +506,13 @@ impl TreeGen<'_> {
                 end: Vec2::ZERO,
                 angle: 0.0,
                 vis: 0.0,
+                order: 0.0,
             });
 
             let leafy = level + 1 >= cfg.depth || thick < 7.0;
             if leafy && cfg.leaf_density > 0.0 {
-                let mut count = cfg.leaf_density;
+                // Leaves come in uneven clusters, not one per segment.
+                let mut count = cfg.leaf_density * seg_len / 48.0 * self.rng.range(0.4, 1.6);
                 while count > 0.0 {
                     if count < 1.0 && self.rng.f() > count {
                         break;
@@ -494,8 +522,8 @@ impl TreeGen<'_> {
                     self.leaves.push(Leaf {
                         seg: idx,
                         t: self.rng.range(0.15, 1.0),
-                        rel: side * self.rng.range(25.0, 70.0).to_radians(),
-                        size: cfg.leaf_size * self.rng.range(0.65, 1.25),
+                        rel: side * self.rng.range(20.0, 75.0).to_radians(),
+                        size: cfg.leaf_size * self.rng.range(0.55, 1.3),
                         curl: self.rng.sym(0.9),
                         side: if self.rng.f() < 0.5 { -1.0 } else { 1.0 },
                         seed: self.rng.f(),
@@ -506,28 +534,54 @@ impl TreeGen<'_> {
                 }
             }
 
-            // A side twig in the middle of the limb.
-            if level < cfg.depth && i + 1 < n && i > 0 && self.rng.f() < 0.35 && length > 60.0 {
-                let side = if self.rng.f() < 0.5 { -1.0 } else { 1.0 };
-                let ang = side * cfg.spread.to_radians() * self.rng.range(0.9, 1.6);
-                let len = length * cfg.falloff * self.rng.range(0.4, 0.7);
-                self.limb(Some(idx), root_angle, ang, len, r1 * 0.55, level + 1, birth + seg_len);
+            if i > 0 && i + 1 < n {
+                // A side twig partway along the limb.
+                if level < cfg.depth && length > 60.0 && self.rng.f() < 0.28 {
+                    let side = if self.rng.f() < 0.5 { -1.0 } else { 1.0 };
+                    let ang = side * cfg.spread.to_radians() * self.rng.range(0.7, 1.8);
+                    let len = length * cfg.falloff * self.rng.range(0.25, 0.75);
+                    let th = r1 * self.rng.range(0.4, 0.65);
+                    self.limb(Some(idx), root_angle, ang, len, th, level + 1, birth + seg_len);
+                } else if self.rng.f() < 0.06 && r1 > 2.5 {
+                    // A short broken-off stub.
+                    let side = if self.rng.f() < 0.5 { -1.0 } else { 1.0 };
+                    let ang = side * self.rng.range(35.0, 80.0).to_radians();
+                    let len = self.rng.range(8.0, 22.0) + r1;
+                    self.limb(Some(idx), root_angle, ang, len, r1 * 0.45, cfg.depth + 1, birth + seg_len);
+                }
             }
             prev = Some(idx);
         }
-        // Fork at the tip.
-        if level < cfg.depth && length * cfg.falloff > 25.0 && tip > 1.2 {
+        // Fork at the tip. Some limbs simply end.
+        let ends = level > 0 && self.rng.f() < 0.12;
+        if level < cfg.depth && !ends && length * cfg.falloff > 25.0 && tip > 1.2 {
             let spread = cfg.spread.to_radians();
-            let forks = if self.rng.f() < 0.25 { 3 } else { 2 };
+            let forks = if self.rng.f() < 0.22 { 3 } else { 2 };
+            // One leader carries on almost straight and long; the others
+            // split off wider and shorter. Which side they go is random.
+            let flip = if self.rng.f() < 0.5 { -1.0 } else { 1.0 };
             for k in 0..forks {
-                let base = if forks == 2 { [-0.5, 0.5][k] } else { [-1.0, 0.0, 1.0][k] };
-                let ang = base * spread * 1.4 + self.rng.sym(spread * 0.35);
-                let len = length * cfg.falloff * self.rng.range(0.75, 1.05);
-                let th = tip * self.rng.range(0.75, 0.95);
-                self.limb(prev, root_angle, ang, len, th, level + 1, path + length);
+                let (ang, len_k, th_k) = if k == 0 {
+                    (flip * self.rng.range(0.05, 0.45) * spread, self.rng.range(0.85, 1.15), self.rng.range(0.85, 0.98))
+                } else {
+                    let side = if k == 1 { -flip } else { flip };
+                    (side * self.rng.range(0.8, 1.9) * spread, self.rng.range(0.45, 0.85), self.rng.range(0.55, 0.8))
+                };
+                let len = length * cfg.falloff * len_k;
+                self.limb(prev, root_angle, ang, len, tip * th_k, level + 1, path + length);
             }
         }
     }
+}
+
+/// How much of a branch part with growth order `order` (0 at the trunk, 1
+/// at the last tip) is left at fold progress `fold`: tips go first.
+fn fold_keep(fold: f32, order: f32) -> f32 {
+    if fold <= 0.0 {
+        return 1.0;
+    }
+    const W: f32 = 0.3;
+    (((1.0 - fold) * (1.0 + W) - order) / W).clamp(0.0, 1.0)
 }
 
 impl Tree {
@@ -542,6 +596,7 @@ impl Tree {
         // Convert path lengths into seconds so growth speed is constant.
         let max_path = segs.iter().map(|s| s.birth + s.dur).fold(1.0f32, f32::max);
         for s in &mut segs {
+            s.order = s.birth / max_path;
             s.birth = cfg.grow_delay + s.birth / max_path * cfg.grow_time;
             s.dur = (s.dur / max_path * cfg.grow_time).max(1e-3);
         }
@@ -567,7 +622,7 @@ impl Tree {
             let wave = (w.t * 0.7 + s.phase).sin() * 0.7 + (w.t * 1.9 + s.phase * 2.3).sin() * 0.3;
             s.angle = base_angle + s.rel + sway * wave * (0.25 + lv * 0.3) + s.bend;
             s.start = start;
-            let g = ((tg - s.birth) / s.dur).clamp(0.0, 1.0);
+            let g = ((tg - s.birth) / s.dur).clamp(0.0, 1.0).min(fold_keep(w.fold, s.order));
             s.vis = s.len * g;
             s.end = start + dir(s.angle) * s.vis;
 
@@ -642,7 +697,9 @@ impl Tree {
         for l in &self.leaves {
             let s = &self.segs[l.seg];
             let born = s.birth + s.dur * l.t;
-            let g = smoothstep(0.0, 0.9, tg - born) * smoothstep(0.0, 1.5, w.t - l.gone_until);
+            let g = smoothstep(0.0, 0.9, tg - born)
+                * smoothstep(0.0, 1.5, w.t - l.gone_until)
+                * fold_keep(w.fold_trees(), s.order + 0.15 * l.t + 0.1);
             if g <= 0.0 {
                 continue;
             }
@@ -996,6 +1053,8 @@ impl LightRt {
 
 /// Read-only frame context handed to items while the world is borrowed mutably.
 struct Ctx<'a> {
+    /// Progress of the fold-away animation for trees, 0 to 1.
+    fold: f32,
     waves: &'a [WaveHit],
     t: f32,
     grow_t0: f32,
@@ -1062,6 +1121,7 @@ impl World {
             fps: scene.meta.fps.clamp(1, 240),
             t: 0.0,
             grow_t0: 0.0,
+            closing: None,
             mouse: Vec2::ZERO,
             mouse_s: Vec2::ZERO,
             mouse_vel: Vec2::ZERO,
@@ -1075,6 +1135,46 @@ impl World {
 
     pub fn fps(&self) -> u32 {
         self.fps
+    }
+
+    /// Start folding the scene away. See `closed`.
+    pub fn close(&mut self) {
+        self.closing.get_or_insert(self.t);
+    }
+
+    /// True once the fold-away animation has finished.
+    pub fn closed(&self) -> bool {
+        self.fold() >= 1.0
+    }
+
+    /// Progress of the fold-away animation, 0 to 1.
+    fn fold(&self) -> f32 {
+        self.closing.map_or(0.0, |c| ((self.t - c) / FOLD_TIME).clamp(0.0, 1.0))
+    }
+
+    /// Trees pull back first, during the first two thirds of the fold.
+    fn fold_trees(&self) -> f32 {
+        (self.fold() / 0.65).min(1.0)
+    }
+
+    /// The eye: opens and grows on start, closes and shrinks on fold.
+    fn eye_show(&self) -> f32 {
+        let opening = ease((self.t - 0.2) / 1.5);
+        let closing = ease((self.fold() - 0.3) / 0.55);
+        opening * (1.0 - closing)
+    }
+
+    /// Ring `i` (counted from the first in the scene) swings out after the
+    /// eye opens and collapses into it on fold.
+    fn ring_show(&self, i: usize) -> f32 {
+        let opening = ease((self.t - 0.6 - 0.22 * i as f32) / 1.3);
+        let closing = ease((self.fold() - 0.15 - 0.06 * i as f32) / 0.55);
+        opening * (1.0 - closing)
+    }
+
+    /// Everything else (glow, dust, light) fades in and out with the scene.
+    fn ambient_show(&self) -> f32 {
+        ease(self.t / 1.8) * (1.0 - ease((self.fold() - 0.2) / 0.8))
     }
 
     pub fn regrow(&mut self) {
@@ -1119,6 +1219,7 @@ impl World {
 
         let it = &self.interaction;
         let ctx = Ctx {
+            fold: self.fold_trees(),
             waves: &[],
             t: self.t,
             grow_t0: self.grow_t0,
@@ -1188,26 +1289,39 @@ impl World {
             style: [0.0, 0.0, 1.0, 1.0],
         };
         out.push(full(KIND_BG));
+        let mut ring_i = 0;
         for layer in &self.layers {
-            let mut o = Out { v: out, off: layer.off, blur: layer.blur, fog: layer.fog };
+            let ambient = self.ambient_show();
+            let mut o = Out { v: out, off: layer.off, blur: layer.blur, fog: layer.fog, show: self.eye_show(), fade: 1.0 };
             for item in &layer.items {
+                o.fade = match item {
+                    Item::Tree(_) | Item::Eye(_) | Item::Ring(_) => 1.0,
+                    _ => ambient,
+                };
                 match item {
                     Item::Skull(s) => s.emit(&mut o, self.t),
                     Item::Heart(h) => h.emit(&mut o),
                     Item::Eye(e) => e.emit(&mut o),
                     Item::Tree(tr) => tr.emit(&mut o, self),
                     Item::Ring(r) => {
+                        let k = self.ring_show(ring_i);
+                        ring_i += 1;
+                        if k <= 0.001 {
+                            continue;
+                        }
                         let ticks = r.ticks.max(1) as f32;
-                        let phase = self.t * r.speed / 360.0 * ticks;
-                        let ext = r.radius + r.tick_length * 2.0 + 4.0;
+                        // Unwinds while it grows: a little extra spin early on.
+                        let phase = self.t * r.speed / 360.0 * ticks + (1.0 - k) * ticks * 0.35;
+                        let radius = r.radius * (0.35 + 0.65 * k);
+                        let ext = radius + r.tick_length * 2.0 + 4.0;
                         o.push(
                             KIND_RING,
                             vec2(r.x, r.y),
                             Vec2::X,
                             Vec2::splat(ext),
                             0.0,
-                            [r.radius, ticks, r.tick_length, phase],
-                            [r.arcs as f32, -self.t * r.speed.to_radians() * 0.6, r.opacity, r.style as u32 as f32],
+                            [radius, ticks, r.tick_length, phase],
+                            [r.arcs as f32, -self.t * r.speed.to_radians() * 0.6 - (1.0 - k) * 2.0, r.opacity * k, r.style as u32 as f32],
                             1.0,
                         );
                     }

@@ -147,9 +147,62 @@ pub fn run(opts: Options) -> Result<()> {
         cursor_at: Instant::now() - Duration::from_secs(1),
         paused,
     };
+    install_stop_handler();
     loop {
         queue.blocking_dispatch(&mut d).context("Wayland connection lost")?;
+        if STOP.load(Ordering::Relaxed) {
+            // Fold the scene away, then quit once every output has finished.
+            d.paused.store(false, Ordering::Relaxed);
+            for o in &mut d.outs {
+                o.world.close();
+            }
+            if d.outs.iter().all(|o| o.world.closed()) {
+                return Ok(());
+            }
+        }
     }
+}
+
+// ----------------------------------------------------------------- stop ----
+
+/// Set by SIGTERM, SIGINT or the IPC `quit` command.
+static STOP: AtomicBool = AtomicBool::new(false);
+
+/// Upper bound on the fold animation: if frames stop arriving (an output
+/// went to sleep, say), quit anyway after this long.
+const STOP_GRACE: Duration = Duration::from_millis(2500);
+
+fn request_stop() {
+    STOP.store(true, Ordering::Relaxed);
+}
+
+extern "C" fn on_signal(_: i32) {
+    // Only an atomic store: safe inside a signal handler.
+    request_stop();
+}
+
+fn install_stop_handler() {
+    unsafe extern "C" {
+        fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
+    }
+    const SIGINT: i32 = 2;
+    const SIGTERM: i32 = 15;
+    // SAFETY: the handler only touches an atomic.
+    unsafe {
+        signal(SIGINT, on_signal);
+        signal(SIGTERM, on_signal);
+    }
+    std::thread::spawn(|| {
+        while !STOP.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        std::thread::sleep(STOP_GRACE);
+        let mine = std::fs::read_to_string(pid_path()).is_ok_and(|p| p.trim() == std::process::id().to_string());
+        if mine {
+            let _ = std::fs::remove_file(pid_path());
+        }
+        std::process::exit(0);
+    });
 }
 
 impl Daemon {
@@ -461,7 +514,10 @@ fn ipc_reply(line: &str, paused: &AtomicBool) -> serde_json::Value {
             paused.fetch_xor(true, Ordering::Relaxed);
             ok(None)
         }
-        ("quit", _) => std::process::exit(0),
+        ("quit", _) => {
+            request_stop();
+            ok(None)
+        }
         _ => json!({"error": "property unavailable", "request_id": id}),
     }
 }
@@ -488,7 +544,9 @@ pub fn stop(pid: u32) -> Result<()> {
     if !ok {
         bail!("could not stop process {pid}");
     }
-    for _ in 0..50 {
+    // The daemon folds its scene away before it exits.
+    let deadline = Instant::now() + STOP_GRACE + Duration::from_millis(500);
+    while Instant::now() < deadline {
         if !Path::new(&format!("/proc/{pid}")).exists() {
             return Ok(());
         }

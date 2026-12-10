@@ -25,7 +25,7 @@ USAGE:
   wall-hunt pack <scene.toml> [out.lwall]
   wall-hunt unpack <scene.lwall> [out.toml]
   wall-hunt info <scene.lwall|scene.toml>
-  wall-hunt render <scene> <out.png> [--time SECONDS] [--size WxH] [--mouse X,Y] [--click-at SECONDS] [ACCENT]
+  wall-hunt render <scene> <out.png> [--time SECONDS] [--size WxH] [--mouse X,Y] [--click-at SECONDS] [--close-at SECONDS] [ACCENT]
 
 Preview keys: Esc/Q quit, F fullscreen, R regrow, Space pause.
 In preview and daemon mode, the scene file is reloaded when it changes.
@@ -192,6 +192,7 @@ fn render(args: &[String]) -> Result<()> {
         None => None,
     };
     let click_at: Option<f32> = flag(args, "--click-at").map(str::parse).transpose()?;
+    let close_at: Option<f32> = flag(args, "--close-at").map(str::parse).transpose()?;
     let aspect = w as f32 / h as f32;
     let mut world = World::new(scene);
     let dt = 1.0 / 60.0;
@@ -201,6 +202,9 @@ fn render(args: &[String]) -> Result<()> {
         let t = i as f32 * dt;
         let click = click_at.is_some_and(|c| !clicked && t >= c);
         clicked |= click;
+        if close_at.is_some_and(|c| t >= c) {
+            world.close();
+        }
         let input = Input { mouse: mouse.unwrap_or_default(), inside: mouse.is_some(), click };
         world.update(dt, input, aspect);
     }
