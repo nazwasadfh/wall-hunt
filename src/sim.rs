@@ -303,7 +303,7 @@ impl EyeRt {
         // The cursor is a lantern: the closer it is, the narrower the pupil.
         // Reacts across most of the screen, strongest close to the eye.
         let near = w.presence * smoothstep(self.cfg.size * 6.0, self.cfg.size * 0.4, to.length()).powf(0.8);
-        let pupil_goal = 0.95 - near * 0.92;
+        let pupil_goal = 0.9 - near * 0.8;
         self.pupil += (pupil_goal - self.pupil) * (1.0 - (-dt * 3.0).exp());
 
         self.blink_age += dt;

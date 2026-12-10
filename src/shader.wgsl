@@ -277,8 +277,8 @@ fn shade_leaf(in: VOut, px: f32) -> vec4<f32> {
     let fin = finish(tone, ink, cov, in.style);
     // About half of the leaves carry the accent much more strongly.
     let vivid = step(0.5, hash21(vec2(in.seed * 13.7, 7.3)));
-    let plain = tint_vivid(fin.rgb, 1.0, 1.2);
-    let strong = tint_vivid(fin.rgb * (1.0 + 0.55 * u.accent.w), 1.0, 2.0);
+    let plain = tint(fin.rgb, 0.85);
+    let strong = tint_vivid(fin.rgb * (1.0 + 0.4 * u.accent.w), 1.0, 1.7);
     return vec4(mix(plain, strong, vivid), fin.a);
 }
 
@@ -622,7 +622,7 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
         let radial = lines(a / (2.0 * PI) * 110.0 + fib * 1.5, 0.75 - iris_light * 0.7);
         var iris_ink = max(radial, smoothstep(0.93, 0.99, ri));
         // Collarette: a wavy ring around the pupil.
-        let pr = mix(0.08, 0.78, pupil);
+        let pr = mix(0.12, 0.7, pupil);
         let col_r = min(pr + 0.13, 0.9) + 0.03 * sin(a * 14.0 + in.seed * 5.0);
         iris_ink = max(iris_ink, smoothstep(0.03, 0.0, abs(ri - col_r)) * 0.8);
         iris_ink = max(iris_ink, smoothstep(pr + 0.02, pr - 0.02, ri));
@@ -647,7 +647,7 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
 
     var out = finish(tone, ink, cov_skin, in.style);
     out = vec4(tint(out.rgb, 0.45), out.a);
-    out = vec4(tint_vivid(out.rgb * (1.0 + 0.25 * iris_m * in_open * u.accent.w), iris_m * in_open, 1.5), out.a);
+    out = vec4(tint_vivid(out.rgb * (1.0 + 0.15 * iris_m * in_open * u.accent.w), iris_m * in_open, 1.3), out.a);
     // Lashes are light strokes against the dark background.
     let lash_col = mix(u.paper.rgb, u.bg.rgb, in.style.y) * 0.9;
     let la = lash * (1.0 - cov_skin) * in.style.z;
@@ -753,7 +753,7 @@ fn shade_ring(in: VOut, px: f32) -> vec4<f32> {
         let m = sin(a * arcs + in.p1.y);
         v *= smoothstep(-0.55, -0.35, m);
     }
-    let col = tint_vivid(mix(u.paper.rgb, u.bg.rgb, in.style.y), 1.0, 1.2);
+    let col = tint(mix(u.paper.rgb, u.bg.rgb, in.style.y), 0.9);
     let alpha = v * in.style.z * in.p1.z;
     if (alpha <= 0.001) { discard; }
     return vec4(col * alpha, alpha);
