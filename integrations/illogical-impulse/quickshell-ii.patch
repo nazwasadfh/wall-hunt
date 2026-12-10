@@ -1,0 +1,377 @@
+diff --git a/modules/common/Appearance.qml b/modules/common/Appearance.qml
+index 84ce50f..3aa7f1c 100644
+--- a/modules/common/Appearance.qml
++++ b/modules/common/Appearance.qml
+@@ -19,7 +19,7 @@ Singleton {
+     ColorQuantizer {
+         id: wallColorQuant
+         property string wallpaperPath: Config.options.background.wallpaperPath
+-        property bool wallpaperIsVideo: wallpaperPath.endsWith(".mp4") || wallpaperPath.endsWith(".webm") || wallpaperPath.endsWith(".mkv") || wallpaperPath.endsWith(".avi") || wallpaperPath.endsWith(".mov")
++        property bool wallpaperIsVideo: wallpaperPath.endsWith(".mp4") || wallpaperPath.endsWith(".webm") || wallpaperPath.endsWith(".mkv") || wallpaperPath.endsWith(".avi") || wallpaperPath.endsWith(".mov") || wallpaperPath.endsWith(".lwall")
+         source: Qt.resolvedUrl(wallpaperIsVideo ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath)
+         depth: 0 // 2^0 = 1 color
+         rescaleSize: 10
+diff --git a/modules/common/widgets/ThumbnailImage.qml b/modules/common/widgets/ThumbnailImage.qml
+index e340f24..edcab84 100644
+--- a/modules/common/widgets/ThumbnailImage.qml
++++ b/modules/common/widgets/ThumbnailImage.qml
+@@ -43,8 +43,12 @@ StyledImage {
+         command: {
+             const maxSize = Images.thumbnailSizes[root.thumbnailSizeName];
+             const thumbPath = FileUtils.trimFileProtocol(root.thumbnailPath);
++            // wall-hunt scenes (.lwall) are not images: render one frame of them instead
++            const convert = root.sourcePath.endsWith(".lwall")
++                ? `"\${WALL_HUNT_BIN:-$HOME/.local/bin/wall-hunt}" render '${root.sourcePath}' "\${tmp}" --time 8 --size ${maxSize}x${Math.round(maxSize * 9 / 16)}`
++                : `magick '${root.sourcePath}' -resize ${maxSize}x${maxSize} "\${tmp}"`;
+             return ["bash", "-c",
+-                `[ -f '${thumbPath}' ] && exit 0 || { tmp='${thumbPath}.$$.tmp.png'; magick '${root.sourcePath}' -resize ${maxSize}x${maxSize} '\${tmp}' && mv '\${tmp}' '${thumbPath}' && exit 1; exit 2; }`
++                `[ -f '${thumbPath}' ] && exit 0 || { tmp='${thumbPath}.$$.tmp.png'; ${convert} && mv "\${tmp}" '${thumbPath}' && exit 1; exit 2; }`
+             ]
+         }
+         onExited: (exitCode, exitStatus) => {
+diff --git a/modules/ii/background/Background.qml b/modules/ii/background/Background.qml
+index d54a4b9..e26285e 100644
+--- a/modules/ii/background/Background.qml
++++ b/modules/ii/background/Background.qml
+@@ -57,7 +57,7 @@ Variants {
+             return Wallpapers.previewPath || Wallpapers.confirmedPath || Config.options.background.wallpaperPath;
+         }
+ 
+-        property bool wallpaperIsVideo: bgRoot.effectiveWallpaperPath.endsWith(".mp4") || bgRoot.effectiveWallpaperPath.endsWith(".webm") || bgRoot.effectiveWallpaperPath.endsWith(".mkv") || bgRoot.effectiveWallpaperPath.endsWith(".avi") || bgRoot.effectiveWallpaperPath.endsWith(".mov")
++        property bool wallpaperIsVideo: bgRoot.effectiveWallpaperPath.endsWith(".mp4") || bgRoot.effectiveWallpaperPath.endsWith(".webm") || bgRoot.effectiveWallpaperPath.endsWith(".mkv") || bgRoot.effectiveWallpaperPath.endsWith(".avi") || bgRoot.effectiveWallpaperPath.endsWith(".mov") || bgRoot.effectiveWallpaperPath.endsWith(".lwall")
+         property string wallpaperPath: wallpaperIsVideo ? Config.options.background.thumbnailPath : bgRoot.effectiveWallpaperPath
+         property bool wallpaperSafetyTriggered: {
+             const enabled = Config.options.workSafety.enable.wallpaper;
+diff --git a/modules/ii/background/widgets/AbstractBackgroundWidget.qml b/modules/ii/background/widgets/AbstractBackgroundWidget.qml
+index 9ff1ead..4cb19cd 100644
+--- a/modules/ii/background/widgets/AbstractBackgroundWidget.qml
++++ b/modules/ii/background/widgets/AbstractBackgroundWidget.qml
+@@ -69,7 +69,7 @@ AbstractWidget {
+         return onNormalBackground ? Appearance.colors.colOnLayer0 : adaptiveColor;
+     }
+ 
+-    property bool wallpaperIsVideo: Config.options.background.wallpaperPath.endsWith(".mp4") || Config.options.background.wallpaperPath.endsWith(".webm") || Config.options.background.wallpaperPath.endsWith(".mkv") || Config.options.background.wallpaperPath.endsWith(".avi") || Config.options.background.wallpaperPath.endsWith(".mov")
++    property bool wallpaperIsVideo: Config.options.background.wallpaperPath.endsWith(".mp4") || Config.options.background.wallpaperPath.endsWith(".webm") || Config.options.background.wallpaperPath.endsWith(".mkv") || Config.options.background.wallpaperPath.endsWith(".avi") || Config.options.background.wallpaperPath.endsWith(".mov") || Config.options.background.wallpaperPath.endsWith(".lwall")
+     property string wallpaperPath: wallpaperIsVideo ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath
+     
+     onWallpaperPathChanged: refreshPlacementIfNeeded()
+diff --git a/modules/ii/background/widgets/usercard/UserCardWidget.qml b/modules/ii/background/widgets/usercard/UserCardWidget.qml
+index 48e2fdd..db437aa 100644
+--- a/modules/ii/background/widgets/usercard/UserCardWidget.qml
++++ b/modules/ii/background/widgets/usercard/UserCardWidget.qml
+@@ -522,7 +522,7 @@ AbstractBackgroundWidget {
+ 
+                         Image {
+                             anchors.fill: parent
+-                            source: Config.options.sidebar.bannerImage || Config.options.background.wallpaperPath
++                            source: Config.options.sidebar.bannerImage || (/\.(mp4|webm|mkv|avi|mov|lwall)$/i.test(Config.options.background.wallpaperPath) ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath)
+                             fillMode: Image.PreserveAspectCrop
+                             asynchronous: true
+                             cache: false
+diff --git a/modules/ii/lock/LockSurface.qml b/modules/ii/lock/LockSurface.qml
+index 57ff670..b1060b7 100644
+--- a/modules/ii/lock/LockSurface.qml
++++ b/modules/ii/lock/LockSurface.qml
+@@ -122,7 +122,7 @@ MouseArea {
+             Image {
+                 id: lockBgSource
+                 anchors.fill: parent
+-                source: Config.options.background.wallpaperPath
++                source: (/\.(mp4|webm|mkv|avi|mov|lwall)$/i.test(Config.options.background.wallpaperPath) ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath)
+                 fillMode: Image.PreserveAspectCrop
+                 asynchronous: true
+                 cache: true
+diff --git a/modules/ii/overview/NiriOverview.qml b/modules/ii/overview/NiriOverview.qml
+index 1ac4776..0cd805b 100644
+--- a/modules/ii/overview/NiriOverview.qml
++++ b/modules/ii/overview/NiriOverview.qml
+@@ -334,7 +334,7 @@ Item {
+                         Image {
+                             id: ovBgSource
+                             anchors.fill: parent
+-                            source: Config.options.background.wallpaperPath
++                            source: (/\.(mp4|webm|mkv|avi|mov|lwall)$/i.test(Config.options.background.wallpaperPath) ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath)
+                             fillMode: Image.PreserveAspectCrop
+                             asynchronous: true
+                             cache: true
+diff --git a/modules/ii/settings/pages/QuickConfig.qml b/modules/ii/settings/pages/QuickConfig.qml
+index c59d2a3..c0f23b0 100644
+--- a/modules/ii/settings/pages/QuickConfig.qml
++++ b/modules/ii/settings/pages/QuickConfig.qml
+@@ -383,7 +383,7 @@ ContentPage {
+                     anchors.fill: parent
+                     sourceSize.height: 1080
+                     fillMode: Image.PreserveAspectCrop
+-                    source: /\.(mp4|webm|mkv|avi|mov)$/i.test(Config.options.background.wallpaperPath)
++                    source: /\.(mp4|webm|mkv|avi|mov|lwall)$/i.test(Config.options.background.wallpaperPath)
+                         ? Config.options.background.thumbnailPath
+                         : Config.options.background.wallpaperPath
+                     cache: false
+diff --git a/modules/ii/sidebarRight/SidebarRightContent.qml b/modules/ii/sidebarRight/SidebarRightContent.qml
+index d065530..e5079be 100644
+--- a/modules/ii/sidebarRight/SidebarRightContent.qml
++++ b/modules/ii/sidebarRight/SidebarRightContent.qml
+@@ -258,7 +258,7 @@ Item {
+                                 fillMode: Image.PreserveAspectCrop
+                                 source: Config.options.sidebar.bannerImage !== "" 
+                                     ? Config.options.sidebar.bannerImage 
+-                                    : Config.options.background.wallpaperPath
++                                    : (/\.(mp4|webm|mkv|avi|mov|lwall)$/i.test(Config.options.background.wallpaperPath) ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath)
+                                 cache: false
+                                 antialiasing: true
+                                 sourceSize.width: wallpaperRect.width * 2
+diff --git a/modules/ii/wallpaperSelector/WallpaperDirectoryItem.qml b/modules/ii/wallpaperSelector/WallpaperDirectoryItem.qml
+index e136aff..6487e7e 100644
+--- a/modules/ii/wallpaperSelector/WallpaperDirectoryItem.qml
++++ b/modules/ii/wallpaperSelector/WallpaperDirectoryItem.qml
+@@ -13,7 +13,9 @@ Item {
+ 
+     required property var fileModelData
+     property bool isDirectory: fileModelData ? Boolean(fileModelData.fileIsDir) : false
+-    property bool useThumbnail: fileModelData ? Images.isValidImageByName(fileModelData.fileName) : false
++    // wall-hunt live scenes get a rendered frame as their thumbnail
++    property bool isLiveScene: fileModelData ? String(fileModelData.fileName).endsWith(".lwall") : false
++    property bool useThumbnail: fileModelData ? (Images.isValidImageByName(fileModelData.fileName) || isLiveScene) : false
+     property alias colBackground: background.color
+     property alias colText: wallpaperItemName.color
+     property alias radius: background.radius
+@@ -77,7 +79,8 @@ Item {
+                     ThumbnailImage {
+                         id: thumbnailImage
+                         anchors.fill: parent
+-                        generateThumbnail: false
++                        // The folder's batch job skips live scenes (and their own folder)
++                        generateThumbnail: root.isLiveScene
+                         sourcePath: (fileModelData && fileModelData.filePath) ? fileModelData.filePath : ""
+                         cache: false
+                         fillMode: Image.PreserveAspectCrop
+diff --git a/modules/ii/wallpaperSelector/WallpaperSelectorContent.qml b/modules/ii/wallpaperSelector/WallpaperSelectorContent.qml
+index af5ee20..3e4c25c 100644
+--- a/modules/ii/wallpaperSelector/WallpaperSelectorContent.qml
++++ b/modules/ii/wallpaperSelector/WallpaperSelectorContent.qml
+@@ -196,7 +196,7 @@ MouseArea {
+                 anchors.fill: parent
+                 visible: Config.options.wallpaperSelector.showBlurBackground
+                 fillMode: Image.PreserveAspectCrop
+-                source: Config.options.wallpaperSelector.showBlurBackground ? Config.options.background.wallpaperPath : ""
++                source: Config.options.wallpaperSelector.showBlurBackground ? (/\.(mp4|webm|mkv|avi|mov|lwall)$/i.test(Config.options.background.wallpaperPath) ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath) : ""
+                 // Only shown under a radius 48 blur, so a small decode looks the same
+                 // and stays small enough for the pixmap cache to keep it between openings
+                 sourceSize: Qt.size(480, 480)
+diff --git a/scripts/colors/switchwall.sh b/scripts/colors/switchwall.sh
+index 131ae81..68d9f73 100755
+--- a/scripts/colors/switchwall.sh
++++ b/scripts/colors/switchwall.sh
+@@ -95,6 +95,8 @@ apply_named_qt() {
+ 
+ check_and_prompt_upscale() {
+     local img="$1"
++    # wall-hunt scenes have no pixel size to upscale
++    [[ "${img##*.}" == "lwall" ]] && return
+     if [ -f "$SHELL_CONFIG_FILE" ] && [ "$(jq -r '.background.collage.enable // false' "$SHELL_CONFIG_FILE")" == "true" ]; then
+         return
+     fi
+@@ -148,6 +150,35 @@ VIDEO_OPTS="no-audio loop hwdec=auto scale=bilinear interpolation=no video-sync=
+ MPV_SOCKET_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+ MPV_SOCKET_PREFIX="$MPV_SOCKET_DIR/mpvpaper-"
+ 
++# wall-hunt: procedural, interactive live wallpapers (.lwall scenes).
++# Its daemon answers mpv's IPC for `pause`, so LiveWallpaper.qml controls it too.
++WALL_HUNT_BIN="${WALL_HUNT_BIN:-$HOME/.local/bin/wall-hunt}"
++WALL_HUNT_SOCKET="${MPV_SOCKET_PREFIX}wall-hunt.sock"
++
++is_live_scene() {
++    [[ "${1##*.}" == "lwall" ]]
++}
++
++start_wall_hunt() {
++    setsid -f "$WALL_HUNT_BIN" daemon "$1" --ipc "$WALL_HUNT_SOCKET" --accent-from-ii --replace \
++        > "${XDG_RUNTIME_DIR:-/tmp}/wall-hunt.log" 2>&1
++}
++
++create_scene_restore_script() {
++    local scene_path=$1
++    cat > "$RESTORE_SCRIPT.tmp" << EOF
++#!/bin/bash
++# Generated by switchwall.sh - Don't modify it by yourself.
++# Time: $(date)
++
++pkill -f -9 mpvpaper
++setsid -f "$WALL_HUNT_BIN" daemon "$scene_path" --ipc "$WALL_HUNT_SOCKET" --accent-from-ii --replace \\
++    > "\${XDG_RUNTIME_DIR:-/tmp}/wall-hunt.log" 2>&1
++EOF
++    mv "$RESTORE_SCRIPT.tmp" "$RESTORE_SCRIPT"
++    chmod +x "$RESTORE_SCRIPT"
++}
++
+ is_video() {
+     local extension="${1##*.}"
+     [[ "$extension" == "mp4" || "$extension" == "webm" || "$extension" == "mkv" || "$extension" == "avi" || "$extension" == "mov" ]] && return 0 || return 1
+@@ -155,6 +186,7 @@ is_video() {
+ 
+ kill_existing_mpvpaper() {
+     pkill -f -9 mpvpaper || true
++    [ -x "$WALL_HUNT_BIN" ] && "$WALL_HUNT_BIN" stop >/dev/null 2>&1 || true
+ }
+ 
+ create_restore_script() {
+@@ -241,7 +273,30 @@ switch() {
+             kill_existing_mpvpaper
+         fi
+ 
+-        if is_video "$imgpath"; then
++        if is_live_scene "$imgpath"; then
++            if [ ! -x "$WALL_HUNT_BIN" ]; then
++                notify-send -a "Wallpaper switcher" -c "im.error" \
++                    "Can't switch to live scene" "wall-hunt not found at $WALL_HUNT_BIN"
++                exit 0
++            fi
++            mkdir -p "$THUMBNAIL_DIR"
++            # A still frame stands in for the scene: colour generation, lock screen, blur
++            thumbnail="$THUMBNAIL_DIR/$(basename "$imgpath").png"
++            read -r thumb_w thumb_h < <(hyprctl monitors -j | jq -r '.[0] | "\(.width) \(.height)"')
++            if ! "$WALL_HUNT_BIN" render "$imgpath" "$thumbnail" --time 8 --size "${thumb_w:-1920}x${thumb_h:-1080}"; then
++                echo "Cannot render a frame of $imgpath"
++                exit 1
++            fi
++            if [[ -z "$colors_only_flag" ]]; then
++                set_thumbnail_path "$thumbnail"
++                set_wallpaper_path "$imgpath"
++                rm -f "$MPV_SOCKET_PREFIX"*.sock
++                start_wall_hunt "$imgpath"
++                create_scene_restore_script "$imgpath"
++            fi
++            matugen_args+=(image "$thumbnail")
++            generate_colors_material_args=(--path "$thumbnail")
++        elif is_video "$imgpath"; then
+             mkdir -p "$THUMBNAIL_DIR"
+ 
+             missing_deps=()
+diff --git a/scripts/thumbnails/generate-thumbnails-magick.sh b/scripts/thumbnails/generate-thumbnails-magick.sh
+index 3c46460..578489f 100755
+--- a/scripts/thumbnails/generate-thumbnails-magick.sh
++++ b/scripts/thumbnails/generate-thumbnails-magick.sh
+@@ -64,6 +64,14 @@ generate_thumbnail() {
+     if [ -f "$out" ]; then
+         return
+     fi
++    case "${abs_path,,}" in
++        *.lwall)
++            # wall-hunt live scene: render one frame of it
++            "${WALL_HUNT_BIN:-$HOME/.local/bin/wall-hunt}" render "$abs_path" "$out" --time 8 \
++                --size "${THUMBNAIL_SIZE}x$((THUMBNAIL_SIZE * 9 / 16))" >/dev/null || true
++            return
++            ;;
++    esac
+     magick "$abs_path" -resize "${THUMBNAIL_SIZE}x${THUMBNAIL_SIZE}" "$out"
+ }
+ 
+diff --git a/services/Wallpapers.qml b/services/Wallpapers.qml
+index 36a2695..ee4ba8d 100644
+--- a/services/Wallpapers.qml
++++ b/services/Wallpapers.qml
+@@ -33,7 +33,8 @@ Singleton {
+     property bool orderLoaded: false
+     property string searchQuery: ""
+     readonly property list<string> extensions: [ // TODO: add videos
+-        "jpg", "jpeg", "png", "webp", "avif", "bmp", "svg"
++        "jpg", "jpeg", "png", "webp", "avif", "bmp", "svg",
++        "lwall" // wall-hunt live scenes
+     ]
+     property list<string> wallpapers: [] // List of absolute file paths (without file://)
+     readonly property bool thumbnailGenerationRunning: thumbgenProc.running
+@@ -184,6 +185,23 @@ Singleton {
+         }
+     }
+ 
++    // Live wallpapers (wall-hunt .lwall scenes) from a fixed folder: listed
++    // first in every folder the picker shows.
++    readonly property string liveDirectory: `${FileUtils.trimFileProtocol(Directories.home).replace(/\/$/, "")}/.local/revolt-os/wallpapers-live`
++    FolderListModel {
++        id: liveModel
++        folder: `file://${root.liveDirectory}`
++        nameFilters: ["*.lwall"]
++        showDirs: false
++        showOnlyReadable: true
++        sortField: FolderListModel.Name
++        onCountChanged: debounceRebuildTimer.restart()
++        onStatusChanged: {
++            if (status === FolderListModel.Ready) debounceRebuildTimer.restart();
++        }
++    }
++    property var liveItems: []
++
+     onEffectiveDirectoryChanged: debounceRebuildTimer.restart()
+     onSearchQueryChanged: debounceFilterTimer.restart()
+ 
+@@ -256,6 +274,11 @@ Singleton {
+         if (root.searchQuery.trim().length > 0) return;
+         if (fromIndex < 0 || toIndex < 0 || fromIndex >= wallpaperModel.count || toIndex >= wallpaperModel.count || fromIndex === toIndex)
+             return;
++        // Live wallpapers stay pinned at the top.
++        const liveCount = root.liveItems.length;
++        if (fromIndex < liveCount) return;
++        toIndex = Math.max(toIndex, liveCount);
++        if (fromIndex === toIndex) return;
+ 
+         wallpaperModel.move(fromIndex, toIndex, 1);
+         root.sortMode = "custom";
+@@ -268,8 +291,9 @@ Singleton {
+         const paths = [];
+         for (let i = 0; i < wallpaperModel.count; i++) {
+             const it = wallpaperModel.get(i);
+-            list.push(it.fileName);
+             if (it.filePath) paths.push(it.filePath);
++            if (it.isLive) continue;
++            list.push(it.fileName);
+         }
+         const cleanDir = getCleanDirPath(folderModel.folder);
+         root.orderMap[cleanDir] = list;
+@@ -452,11 +476,13 @@ Singleton {
+             }
+             scored.sort((a, b) => b.score - a.score || a.item.fileName.localeCompare(b.item.fileName, undefined, { numeric: true, sensitivity: "base" }));
+             sorted = scored.map(entry => entry.item);
++            const live = root.liveItems.filter(item => root.scoreItem(item.searchKey, tokens) >= 0);
++            sorted = live.concat(sorted);
+         } else {
+             const cleanDir = getCleanDirPath(folderModel.folder);
+             const savedOrder = root.orderMap[cleanDir] || root.orderMap[cleanDir + "/"] || [];
+             const effectiveMode = (root.sortMode === "custom" || (!root.sortMode && savedOrder.length > 0)) ? "custom" : root.sortMode;
+-            sorted = sortItems(root.allItems, effectiveMode, savedOrder);
++            sorted = root.liveItems.concat(sortItems(root.allItems, effectiveMode, savedOrder));
+         }
+ 
+         root.syncModel(sorted);
+@@ -480,9 +506,31 @@ Singleton {
+                 fileIsDir: Boolean(folderModel.get(i, "fileIsDir")),
+                 fileSize: folderModel.get(i, "fileSize") || 0,
+                 fileModified: modified ? modified.toString() : "",
+-                searchKey: root.searchKeyFor(fn)
++                searchKey: root.searchKeyFor(fn),
++                isLive: false
+             });
+         }
++        // Live wallpapers, unless this folder is the live folder itself.
++        const live = [];
++        if (getCleanDirPath(folderModel.folder).replace(/\/$/, "") !== root.liveDirectory) {
++            for (let i = 0; i < liveModel.count; i++) {
++                const fn = liveModel.get(i, "fileName") || "";
++                const fp = liveModel.get(i, "filePath") || "";
++                const modified = liveModel.get(i, "fileModified");
++                live.push({
++                    fileName: fn,
++                    filePath: fp,
++                    fileUrl: "file://" + fp,
++                    fileURL: "file://" + fp,
++                    fileIsDir: false,
++                    fileSize: liveModel.get(i, "fileSize") || 0,
++                    fileModified: modified ? modified.toString() : "",
++                    searchKey: root.searchKeyFor(fn),
++                    isLive: true
++                });
++            }
++        }
++        root.liveItems = live;
+         root.allItems = items;
+         root.applyFilter();
+     }

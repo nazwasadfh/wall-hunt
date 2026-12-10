@@ -153,6 +153,11 @@ pub struct Eye {
     pub rotation: f32,
     /// Seconds between blinks (min, max).
     pub blink: [f32; 2],
+    /// Engraved text drawn in place of the pupil, one word per line (or
+    /// one line per `\n`). Empty: a normal pupil.
+    pub pupil_text: String,
+    /// Size of that text relative to the space inside the iris.
+    pub text_scale: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -347,7 +352,7 @@ impl Default for Heart {
 
 impl Default for Eye {
     fn default() -> Self {
-        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0] }
+        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0], pupil_text: String::new(), text_scale: 1.0 }
     }
 }
 

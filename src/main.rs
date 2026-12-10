@@ -1,4 +1,5 @@
 mod daemon;
+mod font;
 mod format;
 mod preview;
 mod render;

@@ -1,50 +1,96 @@
 # wall-hunt
 
-Procedural live wallpapers in a monochrome ink-engraving style: a watching
-eye, roots, leaves, bones. A wallpaper is not a video. It is a small `.lwall`
-file that describes a scene (shapes, seeds, timings and how it reacts to the
-mouse), and the player draws it in real time on the GPU.
+Procedural live wallpapers in an ink-engraving style. A wallpaper is not a
+video: it is a small `.lwall` file that describes a scene (shapes, seeds,
+timings, how it reacts to the mouse), and wall-hunt draws it in real time on
+the GPU. It runs as the desktop wallpaper on Wayland, and it plugs into the
+Illogical Impulse (end-4 dots) quickshell desktop like its own video
+wallpapers do.
 
-![Death Roots](docs/death-roots.jpg)
+| Eye of YHWH | Eye of Revolt |
+| --- | --- |
+| ![Eye of YHWH](docs/eye-of-yhwh.jpg) | ![Eye of Revolt](docs/eye-of-revolt.jpg) |
 
-Status: prototype. It runs as a desktop wallpaper on Wayland compositors with
-`wlr-layer-shell` (Hyprland, Sway, river, KDE), and has a preview window for
-editing scenes.
+Status: prototype, used daily on Hyprland.
+
+Contents:
+
+- [Scenes](#scenes)
+- [Why not video](#why-not-video)
+- [Build and install](#build-and-install)
+- [Commands](#commands)
+- [Run as the wallpaper](#run-as-the-wallpaper)
+- [Colour accents](#colour-accents)
+- [Pause over IPC](#pause-over-ipc)
+- [Illogical Impulse and quickshell](#illogical-impulse-and-quickshell)
+- [Make your own scene](#make-your-own-scene)
+- [How it works](#how-it-works)
+- [Roadmap](#roadmap)
+
+## Scenes
+
+Both scenes are in `scenes/`, as an editable TOML source and a packed
+`.lwall`.
+
+- **Eye of YHWH** (`eye-of-yhwh`): an engraved eye inside turning rings and
+  hoops, in a nest of roots and leafy branches, with an occasional distant
+  storm. The eye follows the cursor and blinks. Its pupil widens when the
+  cursor is far away and narrows when it comes close. A click sends a
+  shockwave: the eye blinks, its pupil snaps shut, and leaves tear off, fall
+  and grow back.
+- **Eye of Revolt** (`eye-of-revolt`): the same scene with "Revolt Linux"
+  engraved in place of the pupil. The lettering follows the gaze, grows and
+  shrinks with the pupil, and hides under the lids when the eye blinks.
 
 ## Why not video
 
 | | MP4 reference (15 s, 1080p) | `.lwall` scene |
 | --- | --- | --- |
-| Size | 11–14 MB | under 1 KB |
+| Size | 11–14 MB | about 1.3 KB |
 | Length | 15–19 s, visible jump on loop | endless, nothing repeats exactly |
 | Resolution | fixed 1920x1080 | any size, drawn at native resolution |
-| Interaction | none | parallax, branches bend away from the cursor, the eye watches it, hands reach for it, click sends a shockwave |
-| CPU in preview | video decode | about 6% of one core at 60 fps (Intel Tiger Lake iGPU) |
+| Interaction | none | parallax, the eye watches the cursor, branches bend away from it, a click sends a shockwave |
+| Theme | fixed colours | takes accent colours from the desktop theme |
+| CPU as wallpaper | video decode | about 2% of one core at 60 fps, about 0.5% paused (Intel Tiger Lake iGPU) |
 
-## Build
+## Build and install
 
-Requires Rust (edition 2024) and a GPU with Vulkan, Metal, DX12 or GL.
+Requires Rust (edition 2024) and a GPU with Vulkan, Metal, DX12 or GL. The
+wallpaper daemon needs a Wayland compositor with `wlr-layer-shell` (Hyprland,
+Sway, river, KDE, and others).
 
 ```sh
 cargo build --release
+install -Dm755 target/release/wall-hunt ~/.local/bin/wall-hunt
 ```
 
-## Use
+wall-hunt does not have to be in `PATH`: the Illogical Impulse integration
+calls it as `~/.local/bin/wall-hunt`, or as `$WALL_HUNT_BIN` if you set that.
+
+## Commands
 
 ```sh
-# Open a scene in a preview window. TOML sources reload when you save them.
-wall-hunt preview scenes/death-roots.toml
+# Draw a scene as the desktop wallpaper (see below), or stop it.
+wall-hunt daemon scenes/eye-of-yhwh.lwall
+wall-hunt stop
+
+# Open a scene in a window. The scene reloads when you save the file.
+wall-hunt preview scenes/eye-of-yhwh.toml
 
 # Compile a TOML source into the binary format, and back.
-wall-hunt pack scenes/death-roots.toml            # -> scenes/death-roots.lwall
-wall-hunt unpack scenes/death-roots.lwall out.toml
+wall-hunt pack scenes/eye-of-yhwh.toml            # -> scenes/eye-of-yhwh.lwall
+wall-hunt unpack scenes/eye-of-yhwh.lwall out.toml
 
 # Show what is inside a file and verify its checksums.
-wall-hunt info scenes/death-roots.lwall
+wall-hunt info scenes/eye-of-yhwh.lwall
 
-# Render one frame to PNG without a window (for thumbnails or tests).
-wall-hunt render scenes/death-roots.toml frame.png --time 8 --size 1920x1080 --mouse -350,150 --click-at 7.9
+# Render one frame to PNG without a window (thumbnails, tests).
+wall-hunt render scenes/eye-of-yhwh.lwall frame.png --time 8 --size 1920x1080 \
+    --mouse -350,150 --click-at 7.9 --accent '#c4a7e7'
 ```
+
+Commands that take a scene accept either a `.toml` source or a `.lwall`
+file; the format is detected from the file's first bytes.
 
 Preview keys:
 
@@ -59,88 +105,216 @@ Preview keys:
 ## Run as the wallpaper
 
 ```sh
-wall-hunt daemon scenes/death-roots.lwall          # all monitors
-wall-hunt daemon scene.lwall --output eDP-1 --fps 30
-wall-hunt stop
+wall-hunt daemon scene.lwall [--layer background|bottom] [--fps N] [--output NAME]...
+                             [--ipc SOCKET] [--replace]
+                             [--accent HEX[,HEX] | --accent-from-ii] [--accent-strength K]
 ```
 
-The daemon puts one layer surface on each monitor, on the `background` layer
-by default. Use `--layer bottom` when another program draws an opaque
-wallpaper above the background layer. `--replace` stops a daemon that is
-already running.
+| Option | Meaning |
+| --- | --- |
+| `--layer` | layer-shell layer: `background` (default) or `bottom`. Use `bottom` when another program draws an opaque wallpaper on the background layer. |
+| `--fps N` | frame rate cap; the default comes from the scene (60) |
+| `--output NAME` | draw only on these monitors (repeatable), for example `--output eDP-1`; by default every monitor gets the scene |
+| `--ipc SOCKET` | create an mpv-style control socket, see [Pause over IPC](#pause-over-ipc) |
+| `--replace` | stop a wall-hunt daemon that is already running |
+| `--accent`, `--accent-from-ii`, `--accent-strength` | see [Colour accents](#colour-accents) |
 
-- Cursor: on Hyprland the position comes from its IPC socket, so the scene
-  follows the cursor even over windows. Elsewhere it follows the cursor only
-  over bare desktop.
+How it behaves:
+
+- One layer surface per monitor, anchored to all edges, with no keyboard
+  focus and no exclusive zone. Monitors that are plugged in later get the
+  scene too.
+- Cursor: on Hyprland the position comes from Hyprland's IPC socket
+  (`j/cursorpos`), so the eye follows the cursor even over windows.
+  Elsewhere it follows the cursor only over bare desktop.
 - Clicks reach the wallpaper only on bare desktop.
-- Covered monitors get no frame callbacks from the compositor, so a hidden
-  wallpaper does no work.
-- The scene file is reloaded when it changes.
-- Cost: about 2% of one CPU core at 60 fps on an Intel UHD 620-class GPU.
+- Frames are driven by the compositor's frame callbacks. A monitor whose
+  wallpaper is fully covered gets none, so a hidden wallpaper does no work.
+- The scene file is reloaded when it changes, so you can edit a running
+  wallpaper.
+- Only one daemon runs at a time. Its pid is kept in
+  `$XDG_RUNTIME_DIR/wall-hunt.pid`, and `wall-hunt stop` uses it.
 
-### Colour accents
+## Colour accents
 
-The scenes are near-monochrome engravings with a slight violet cast, so a
-shell that takes Material You colours from the wallpaper gets a violet palette
-instead of the blue fallback it picks for grey images. An accent tints the
-iris and the rings most, then the glow, click wave, lightning, leaves, ash,
-bones, branches, eyelids and background, each lightly:
+The scenes are near-monochrome engravings with a slight violet cast. An
+accent colours them: the iris and about half of the leaves most strongly,
+then the rings, glow, click wave, other leaves, lightning, ash, bones,
+branches, eyelids and background, each more lightly.
 
 ```sh
 wall-hunt daemon scene.lwall --accent '#c4a7e7,#ebbcba'   # primary, secondary
 wall-hunt daemon scene.lwall --accent-from-ii             # follow the shell theme
+wall-hunt daemon scene.lwall --accent-from-ii --accent-strength 0.6
 ```
 
-`--accent-from-ii` reads the Illogical Impulse theme. With a named scheme
-(`appearance.palette.namedScheme`) or a manual `accentColor`, the accents are
-`primary` and `secondary` from `~/.local/state/quickshell/user/generated/colors.json`.
-With Material You colours, which the shell takes from the wallpaper itself, the
-scene keeps its own colours. The daemon watches both files and fades the
-accent in or out when the theme changes. `--accent-strength K` (0 to 1) scales
-the effect. `wall-hunt render` takes the same options.
+- The primary colour tints most things. The secondary colour tints the
+  lightning, the screen flash and the light that follows the cursor.
+- `--accent-strength K` scales everything, from 0 (none) to 1 (default).
+- `--accent-from-ii` follows the Illogical Impulse theme:
+  - With a named scheme (`appearance.palette.namedScheme` in
+    `~/.config/illogical-impulse/config.json`, for example `gruvbox`) or a
+    manual `accentColor`, the accents are `primary` and `secondary` from
+    `~/.local/state/quickshell/user/generated/colors.json`.
+  - With Material You colours, the shell takes its colours from the
+    wallpaper, so the scene keeps its own. The violet cast is there so that
+    the shell then gets a violet palette (primary `#d4bbfc`) instead of the
+    blue fallback it picks for grey images.
+  - The daemon watches both files, and a theme change fades in on the running
+    wallpaper within a second.
+- `wall-hunt render` takes the same options.
 
-### Pause over IPC
+## Pause over IPC
 
-`--ipc SOCKET` creates a socket that speaks a small part of mpv's JSON IPC:
-`get_property`, `set_property` and `cycle` on `pause`, and `quit`. Tools
-written for mpvpaper can pause and resume the wallpaper with it:
+`--ipc SOCKET` creates a Unix socket that speaks a small part of mpv's JSON
+IPC, so tools written for mpvpaper can control wall-hunt too:
+
+| Request | Effect |
+| --- | --- |
+| `{"command":["get_property","pause"]}` | replies `{"data":false,"error":"success"}` |
+| `{"command":["set_property","pause",true]}` | pauses (the scene freezes, about 0.5% CPU) |
+| `{"command":["cycle","pause"]}` | toggles |
+| `{"command":["quit"]}` | exits |
 
 ```sh
 echo '{"command":["set_property","pause",true]}' | socat - UNIX-CONNECT:SOCKET
 ```
 
-A paused wallpaper uses about 0.5% of one core.
+## Illogical Impulse and quickshell
 
-### Illogical Impulse (end-4 dots)
+[Illogical Impulse](https://github.com/end-4/dots-hyprland) (end-4 dots) is a
+Hyprland desktop built on quickshell. It already supports video wallpapers:
+its `switchwall.sh` starts mpvpaper with an IPC socket per monitor, and the
+shell makes its own background layer transparent, so the video shows through.
+The shell's pause button and its pause-on-battery setting talk to those
+sockets.
 
-Illogical Impulse runs video wallpapers with mpvpaper from
-`scripts/colors/switchwall.sh`. To make it treat `.lwall` scenes the same way:
+wall-hunt plugs into the same mechanism. Its daemon pretends to be mpvpaper
+where it matters: it draws on the background layer and answers mpv's `pause`
+IPC on `$XDG_RUNTIME_DIR/mpvpaper-wall-hunt.sock`. The shell needs a few
+changes, all in [`integrations/illogical-impulse/quickshell-ii.patch`](integrations/illogical-impulse/quickshell-ii.patch).
 
-1. Install the binary: `install -m755 target/release/wall-hunt ~/.local/bin/`.
-   Set `WALL_HUNT_BIN` if you put it elsewhere.
-2. In `switchwall.sh`, for a `.lwall` path:
-   - render one frame to `mpvpaper_thumbnails/` with `wall-hunt render`, for
-     colour generation;
-   - start `wall-hunt daemon <scene> --ipc $XDG_RUNTIME_DIR/mpvpaper-wall-hunt.sock --accent-from-ii --replace`;
-   - write `__restore_video_wallpaper.sh`, so the scene comes back at login;
-   - skip the upscale prompt.
+### Install
 
-   Run `wall-hunt stop` wherever the script kills mpvpaper.
-3. Add `|| path.endsWith(".lwall")` to the `wallpaperIsVideo` checks in
-   `Appearance.qml`, `Background.qml` and `AbstractBackgroundWidget.qml`. The
-   shell's own background then turns transparent and shows the scene.
-4. Add `"lwall"` to `extensions` in `services/Wallpapers.qml`, and render
-   picker thumbnails with `wall-hunt render` in `ThumbnailImage.qml` and
-   `generate-thumbnails-magick.sh`.
+```sh
+integrations/illogical-impulse/install.sh ~/.config/quickshell/ii
+```
 
-Then pick a `.lwall` in the wallpaper picker. The scene follows the shell's
-pause button and its pause-on-battery setting, because `LiveWallpaper.qml`
-talks to every `mpvpaper-*.sock`.
+Give it your quickshell config directory; the default is
+`~/.config/quickshell/ii`. If unsure, check the running shell with
+`pgrep -a qs`. The script:
+
+1. builds wall-hunt and installs it to `~/.local/bin/wall-hunt`;
+2. packs every scene from `scenes/` into the live wallpapers folder,
+   `~/.local/revolt-os/wallpapers-live/`;
+3. applies the patch: with `git apply --3way` if the config is a git
+   repository, otherwise with `patch`, keeping `*.orig` backups. A second run
+   notices that the patch is already in.
+
+Quickshell reloads changed files by itself. Open the wallpaper picker: the
+live scenes are at the top of every folder's list, with a rendered frame as
+their thumbnail. Pick one.
+
+The patch was made against end-4's `ii` config as of autumn 2026. If parts of
+it do not apply to your version, `git apply --3way` leaves conflict markers.
+The next section says what each change does, so you can redo it by hand.
+
+### What the patch changes
+
+**`scripts/colors/switchwall.sh`**: the script the picker runs.
+
+- Defines `WALL_HUNT_BIN` (default `~/.local/bin/wall-hunt`) and
+  `WALL_HUNT_SOCKET` (`$XDG_RUNTIME_DIR/mpvpaper-wall-hunt.sock`).
+- For a `.lwall` path, before the video branch:
+  1. renders one frame with `wall-hunt render --time 8` to
+     `~/.config/hypr/custom/scripts/mpvpaper_thumbnails/<name>.png`, at the
+     monitor's size;
+  2. sets `background.thumbnailPath` to that frame and
+     `background.wallpaperPath` to the scene;
+  3. starts `wall-hunt daemon <scene> --ipc $WALL_HUNT_SOCKET --accent-from-ii --replace`
+     with `setsid -f`, logging to `$XDG_RUNTIME_DIR/wall-hunt.log`;
+  4. writes `~/.config/hypr/custom/scripts/__restore_video_wallpaper.sh`,
+     which Illogical Impulse runs when Hyprland starts, so the scene comes
+     back after a login;
+  5. hands the frame to matugen, so Material You colours come from the
+     scene.
+- `kill_existing_mpvpaper` also runs `wall-hunt stop`, so choosing an image
+  or a video stops the scene.
+- `check_and_prompt_upscale` skips `.lwall` files. Otherwise it asks whether
+  to upscale a "small image" it cannot measure, and waits for an answer.
+
+**Treat `.lwall` like a video.** These files test the wallpaper path for
+video extensions; the patch adds `.lwall` to each test:
+
+| File | Effect |
+| --- | --- |
+| `modules/common/Appearance.qml` | colours and blur use the thumbnail |
+| `modules/ii/background/Background.qml` | the shell's background turns transparent, so the scene shows |
+| `modules/ii/background/widgets/AbstractBackgroundWidget.qml` | desktop widgets behave as with a video |
+| `modules/ii/settings/pages/QuickConfig.qml` | the settings preview shows the thumbnail |
+
+**Show the thumbnail instead of the scene file.** These places load the
+wallpaper path as an image, which fails for videos and scenes; the patch
+makes them use `background.thumbnailPath` for both:
+`modules/ii/lock/LockSurface.qml` (lock screen),
+`modules/ii/sidebarRight/SidebarRightContent.qml` (sidebar banner),
+`modules/ii/background/widgets/usercard/UserCardWidget.qml`,
+`modules/ii/wallpaperSelector/WallpaperSelectorContent.qml` (picker
+background) and `modules/ii/overview/NiriOverview.qml`.
+
+**The picker.**
+
+- `services/Wallpapers.qml`:
+  - adds `lwall` to the picked extensions;
+  - adds a second folder model for `~/.local/revolt-os/wallpapers-live`, whose
+    scenes are put first in every folder's list (and first among search
+    results);
+  - keeps them pinned there: dragging and the custom order ignore them.
+- `modules/ii/wallpaperSelector/WallpaperDirectoryItem.qml`: gives `.lwall`
+  tiles a thumbnail, and generates it on the spot, since the folder's batch
+  thumbnail job does not cover the live folder.
+- `modules/common/widgets/ThumbnailImage.qml` and
+  `scripts/thumbnails/generate-thumbnails-magick.sh`: make thumbnails of
+  `.lwall` files with `wall-hunt render` instead of ImageMagick. They go to
+  the usual freedesktop cache, `~/.cache/thumbnails/<size>/<md5 of URI>.png`.
+  The patch also fixes the quoting of the temporary file name in
+  `ThumbnailImage.qml`, which only worked by accident.
+
+### Using it
+
+- **Add your own scenes:** put `.lwall` files in
+  `~/.local/revolt-os/wallpapers-live/`. They appear in the picker right
+  away.
+- **Pause:** the shell's live-wallpaper pause button and its pause-on-battery
+  setting control the scene, because `services/LiveWallpaper.qml` talks to
+  every `mpvpaper-*.sock`.
+- **Accents:** with a named colour scheme the scene takes its colours. With
+  Material You the shell takes its colours from the scene instead.
+- **Go back to a normal wallpaper:** pick an image or a video. The scene
+  stops and the restore script is rewritten for the new wallpaper.
+- **Remove the integration:** `git -C <config> apply -R <patch>`, or restore
+  the `*.orig` files.
+
+Caveat from Illogical Impulse itself: `switchwall.sh` runs
+`pkill -f mpvpaper`, which also kills any other process whose command line
+contains "mpvpaper".
+
+### Other shells and compositors
+
+Without Illogical Impulse, start the daemon yourself, for example from
+Hyprland's config:
+
+```
+exec-once = ~/.local/bin/wall-hunt daemon ~/.local/revolt-os/wallpapers-live/eye-of-yhwh.lwall --accent '#c4a7e7'
+```
+
+If another program draws an opaque wallpaper (hyprpaper, swww, a shell
+background), stop it or run wall-hunt with `--layer bottom`.
 
 ## Make your own scene
 
-Copy one of the files in `scenes/`, edit it while `wall-hunt preview` is
-open, and watch it reload. When it looks right, `wall-hunt pack` it.
+Copy a file from `scenes/`, edit it while `wall-hunt preview` has it open,
+and watch it reload. When it looks right, `wall-hunt pack` it.
 
 A scene is a stack of layers. Each layer has a `depth` (parallax amount),
 `blur` (fake depth of field) and `fog` (fade toward the background). Layers
@@ -148,46 +322,57 @@ hold elements:
 
 | Element | What it draws | Mouse reaction |
 | --- | --- | --- |
+| `eye` | engraved eye with lids, lashes and iris; `pupil_text` engraves text in place of the pupil (one word per line, or one line per `\n`), `text_scale` sizes it | follows the cursor; the pupil (or text) is wide when the cursor is far and narrow when it is close; blinks on click |
 | `heart` | engraved anatomical heart, beating | beats faster as the cursor comes closer; beats hard on click |
-| `eye` | engraved eye with lids, lashes and iris | follows the cursor, pupil narrows when it is close, blinks on click |
 | `skull` | engraved skull with ember eyes | eyes follow the cursor and glow brighter nearby; jaw snaps on click |
-| `branches` | a branching tree grown from a seed, with leaves | grows in on start, sways, bends away from the cursor; shockwaves do not move it, but tear some leaves off, which fall and grow back |
+| `branches` | a branching tree grown from a seed, with leaves; `roots` set its trunks, and a root's `offset` starts it away from the centre (under an eye, for example) | grows in on start, sways, bends away from the cursor; shockwaves tear some leaves off, which fall and grow back |
 | `arm` | skeletal arm and hand (2-bone IK) | reaches for the cursor, fingers close when close; flinches from shockwaves |
 | `ring` | rotating ring, optionally broken into arcs; `style` is `ticks`, `hoop` (double line with notches) or `beads` | none |
-| `rays` | streaks flying outward from a center | speed up after lightning |
+| `rays` | streaks flying outward from a centre | speed up after lightning |
 | `particles` | falling leaves or rising ash | blown by fast cursor movement and by shockwaves |
 | `lightning` | random strikes with a screen flash | with `click = "lightning"`, a click strikes at the cursor |
 | `glow` | soft pulsing light | none |
 
-What a click does is set per scene in `[interaction]`: `shockwave` (default),
-`lightning`, `regrow` or `none`. A shockwave is an engraved ring that spreads
-from the cursor and hits every element it passes.
-`wave_force` in `[interaction]` sets how far it moves things: `0` keeps
-only the visual ring, `1` is the default, higher is stronger.
+`[style]` sets the scene's colours: `background`, `paper` (light strokes) and
+`ink` (dark strokes) as RGB from 0 to 1, plus `vignette`, `grain` and
+`hatch_density`.
+
+`[interaction]` sets how the scene reacts:
+
+- `click`: `shockwave` (default), `lightning`, `regrow` or `none`. A
+  shockwave is an engraved ring that spreads from the cursor and hits every
+  element it passes.
+- `wave_force`: how hard a shockwave pushes things: `0` keeps only the
+  ring, `1` is the default.
+- `parallax`, `repel_radius`, `repel_strength`, `eye_tracking`, `gusts`.
+
+The engraving font for `pupil_text` has A–Z, a–z, 0–9, space and `. - !`;
+other characters are skipped.
 
 Every field and its default is documented in [`src/scene.rs`](src/scene.rs).
 The binary layout is in [docs/FORMAT.md](docs/FORMAT.md).
 
-Coordinates use a virtual 1920x1080 canvas with (0, 0) in the center and +y
+Coordinates use a virtual 1920x1080 canvas with (0, 0) in the centre and +y
 pointing down. Wider screens show more of the canvas at the sides.
 
 ## How it works
 
-- `src/scene.rs`: the scene schema, shared by TOML and `.lwall`.
-- `src/format.rs`: the `.lwall` chunk container.
-- `src/sim.rs`: expands generators (branch trees, rays, particles), runs
-  animation, springs and mouse interaction, and emits a list of primitives
-  each frame.
-- `src/shader.wgsl`: draws every primitive as an instanced quad. The fragment
-  shader evaluates a signed distance field for the shape and shades it with
-  ink hatching whose line width follows the lighting, so everything looks
-  engraved rather than smoothly shaded.
-- `src/render.rs`: the wgpu pipeline, for windows and for headless PNG output.
-- `src/preview.rs`: the winit preview window.
+| File | Role |
+| --- | --- |
+| `src/scene.rs` | the scene schema, shared by TOML and `.lwall` |
+| `src/format.rs` | the `.lwall` chunk container: a MessagePack scene, deflated, with CRCs |
+| `src/sim.rs` | expands generators (trees, rays, particles), runs animation, springs and mouse interaction, and emits a list of primitives each frame |
+| `src/font.rs` | single-stroke vector font for engraved text |
+| `src/shader.wgsl` | draws every primitive as an instanced quad. The fragment shader evaluates a signed distance field for the shape and shades it with ink hatching whose line width follows the lighting, so everything looks engraved |
+| `src/render.rs` | the wgpu pipeline, for windows and for headless PNG output |
+| `src/theme.rs` | accent colours: fixed, or read from Illogical Impulse, with fading |
+| `src/daemon.rs` | the layer-shell wallpaper daemon: one surface per monitor, frame callbacks, Hyprland cursor, mpv-style IPC, pid file |
+| `src/preview.rs` | the winit preview window |
+| `integrations/illogical-impulse/` | the quickshell patch and its install script |
 
 ## Roadmap
 
 - Read the cursor from the compositor on Sway and KDE too, not only Hyprland.
 - Pause on battery without a shell telling it to.
-- More elements (candles, crows, moths), and an `IMGS` chunk for
-  embedding your own line-art layers.
+- More elements (candles, crows, moths), and an `IMGS` chunk for embedding
+  your own line-art layers.

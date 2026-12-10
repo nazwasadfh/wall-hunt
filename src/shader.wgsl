@@ -61,6 +61,7 @@ const KIND_OVERLAY: u32 = 9u;
 const KIND_HEART: u32 = 10u;
 const KIND_EYE: u32 = 11u;
 const KIND_WAVE: u32 = 12u;
+const KIND_GLYPH: u32 = 13u;
 
 const PI: f32 = 3.14159265;
 // Light comes from the upper left, slightly toward the viewer. +y is down.
@@ -569,6 +570,8 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     let open = clamp(in.p0.y, 0.0, 1.0);
     let look = in.p0.zw;
     let pupil = in.p1.x;
+    // Lettering replaces the pupil (drawn as separate KIND_GLYPH strokes).
+    let has_text = in.p1.y > 0.5;
 
     // Lid skin around the opening, and lashes above it.
     let outer = sd_almond(q / 1.16, 0.62, 0.44) * 1.16;
@@ -619,13 +622,21 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
         iris_light *= mix(1.0, 0.45, smoothstep(0.8, 0.98, ri));
         iris_light *= mix(0.5, 1.0, smoothstep(-0.05, 0.25, -d_open + max(q.y, 0.0)));
         g_aa = px / ir * 40.0 * 1.5 / (2.0 * PI);
-        let radial = lines(a / (2.0 * PI) * 110.0 + fib * 1.5, 0.75 - iris_light * 0.7);
+        var radial = lines(a / (2.0 * PI) * 110.0 + fib * 1.5, 0.75 - iris_light * 0.7);
+        if (has_text) {
+            // A lighter, quieter field behind the lettering so it reads.
+            let field = smoothstep(0.9, 0.6, ri);
+            radial *= 1.0 - field * 0.75;
+            iris_light = mix(iris_light, 0.85, field * 0.7);
+        }
         var iris_ink = max(radial, smoothstep(0.93, 0.99, ri));
-        // Collarette: a wavy ring around the pupil.
-        let pr = mix(0.12, 0.7, pupil);
-        let col_r = min(pr + 0.13, 0.9) + 0.03 * sin(a * 14.0 + in.seed * 5.0);
-        iris_ink = max(iris_ink, smoothstep(0.03, 0.0, abs(ri - col_r)) * 0.8);
-        iris_ink = max(iris_ink, smoothstep(pr + 0.02, pr - 0.02, ri));
+        if (!has_text) {
+            // Collarette: a wavy ring around the pupil.
+            let pr = mix(0.12, 0.7, pupil);
+            let col_r = min(pr + 0.13, 0.9) + 0.03 * sin(a * 14.0 + in.seed * 5.0);
+            iris_ink = max(iris_ink, smoothstep(0.03, 0.0, abs(ri - col_r)) * 0.8);
+            iris_ink = max(iris_ink, smoothstep(pr + 0.02, pr - 0.02, ri));
+        }
         let m = smoothstep(1.0 + px / ir, 1.0 - px / ir, ri);
         ball_ink = mix(ball_ink, iris_ink, m);
         ball_paper = mix(ball_paper, iris_light, m);
@@ -653,6 +664,31 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     let la = lash * (1.0 - cov_skin) * in.style.z;
     out = vec4(out.rgb + lash_col * la, out.a + la);
     return out;
+}
+
+// --------------------------------------------------------------- glyph ----
+
+// One ink stroke of lettering inside an eye. p0: half length, thickness, eye
+// centre; p1: eye size, openness, eye rotation. Hidden under the lids.
+fn shade_glyph(in: VOut, px: f32) -> vec4<f32> {
+    let hl = in.p0.x;
+    let th = in.p0.y;
+    let d = length(vec2(max(abs(in.local.x) - hl, 0.0), in.local.y)) - th * 0.5;
+    let cov = coverage(d, max(px, in.style.x));
+    if (cov <= 0.001) { discard; }
+    // The eye's lid opening, as in shade_eye.
+    let size = in.p1.x;
+    let open = clamp(in.p1.y, 0.0, 1.0);
+    let ea = vec2(cos(in.p1.z), sin(in.p1.z));
+    let rel = in.world - in.p0.zw;
+    let q = vec2(dot(rel, ea), dot(rel, vec2(-ea.y, ea.x))) / size;
+    let oy = max(open, 0.025);
+    let qo = vec2(q.x, (q.y - 0.07 * (1.0 - open)) / oy);
+    let d_open = sd_almond(qo, 0.46, 0.33) * oy;
+    let a = cov * coverage(d_open + 0.01, px / size) * in.style.z;
+    if (a <= 0.001) { discard; }
+    let col = mix(u.ink.rgb, u.bg.rgb, in.style.y);
+    return vec4(col * a, a);
 }
 
 // ---------------------------------------------------------------- wave ----
@@ -830,6 +866,7 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
         case KIND_HEART: { return shade_heart(in, px); }
         case KIND_EYE: { return shade_eye(in, px); }
         case KIND_WAVE: { return shade_wave(in, px); }
+        case KIND_GLYPH: { return shade_glyph(in, px); }
         default: { discard; }
     }
 }

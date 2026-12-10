@@ -277,6 +277,9 @@ struct EyeRt {
     pupil: f32,
     next_blink: f32,
     blink_age: f32,
+    /// Strokes of `pupil_text` in font units, centred, and their radius.
+    text: Vec<Vec<[f32; 2]>>,
+    text_radius: f32,
 }
 
 const BLINK_TIME: f32 = 0.22;
@@ -285,7 +288,9 @@ impl EyeRt {
     fn new(cfg: Eye) -> Self {
         let mut rng = Rng::new(cfg.seed);
         let next_blink = rng.range(cfg.blink[0], cfg.blink[1].max(cfg.blink[0]));
-        EyeRt { cfg, rng, look: Vec2::ZERO, pupil: 0.6, next_blink, blink_age: BLINK_TIME }
+        let (text, text_radius) = crate::font::block(&cfg.pupil_text);
+        let text_radius = text_radius.max(1.0);
+        EyeRt { cfg, rng, look: Vec2::ZERO, pupil: 0.6, next_blink, blink_age: BLINK_TIME, text, text_radius }
     }
 
     fn update(&mut self, w: &Ctx, dt: f32) {
@@ -328,9 +333,51 @@ impl EyeRt {
             vec2(size * 1.25, size * 0.85) + Vec2::splat(o.blur + 2.0),
             self.cfg.seed as f32 * 0.37,
             [size, open, self.look.x, self.look.y],
-            [self.pupil, 0.0, 0.0, 0.0],
+            [self.pupil, if self.text.is_empty() { 0.0 } else { 1.0 }, 0.0, 0.0],
             1.0,
         );
+        self.emit_text(o, open);
+    }
+
+    /// Lettering in place of the pupil: ink strokes that follow the iris and
+    /// breathe with the pupil. The shader hides them under the lids.
+    fn emit_text(&self, o: &mut Out, open: f32) {
+        if self.text.is_empty() {
+            return;
+        }
+        let size = self.cfg.size;
+        let rot = self.cfg.rotation.to_radians();
+        let axis = dir(rot);
+        let perp = vec2(-axis.y, axis.x);
+        let eye_c = vec2(self.cfg.x, self.cfg.y) + o.off;
+        // Iris centre in eye units, as in the shader.
+        let ic = vec2(self.look.x * 0.45, self.look.y * 0.16);
+        let ir = 0.36;
+        let breathe = 0.85 + 0.23 * self.pupil.clamp(0.0, 1.0);
+        let k = ir * 0.72 * self.cfg.text_scale * breathe / self.text_radius * size;
+        let th = (1.15 * k).max(1.2);
+        let to_world = |p: [f32; 2]| {
+            let l = ic * size + vec2(p[0], -p[1]) * k;
+            vec2(self.cfg.x, self.cfg.y) + axis * l.x + perp * l.y
+        };
+        for stroke in &self.text {
+            for w in stroke.windows(2) {
+                let (a, b) = (to_world(w[0]), to_world(w[1]));
+                let d = b - a;
+                let len = d.length();
+                let ax = if len > 1e-4 { d / len } else { axis };
+                o.push(
+                    KIND_GLYPH,
+                    (a + b) * 0.5,
+                    ax,
+                    vec2(len * 0.5 + th, th) + Vec2::splat(o.blur + 1.5),
+                    0.0,
+                    [len * 0.5, th, eye_c.x, eye_c.y],
+                    [size, open, rot, 0.0],
+                    1.0,
+                );
+            }
+        }
     }
 }
 
