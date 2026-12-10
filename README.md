@@ -5,9 +5,7 @@ eye, roots, leaves, bones. A wallpaper is not a video. It is a small `.lwall`
 file that describes a scene (shapes, seeds, timings and how it reacts to the
 mouse), and the player draws it in real time on the GPU.
 
-| Death Roots | Bone Halo |
-| --- | --- |
-| ![Death Roots](docs/death-roots.jpg) | ![Bone Halo](docs/bone-halo.jpg) |
+![Death Roots](docs/death-roots.jpg)
 
 Status: prototype. It runs as a desktop wallpaper on Wayland compositors with
 `wlr-layer-shell` (Hyprland, Sway, river, KDE), and has a preview window for
@@ -36,7 +34,6 @@ cargo build --release
 ```sh
 # Open a scene in a preview window. TOML sources reload when you save them.
 wall-hunt preview scenes/death-roots.toml
-wall-hunt preview scenes/bone-halo.lwall
 
 # Compile a TOML source into the binary format, and back.
 wall-hunt pack scenes/death-roots.toml            # -> scenes/death-roots.lwall
@@ -46,7 +43,7 @@ wall-hunt unpack scenes/death-roots.lwall out.toml
 wall-hunt info scenes/death-roots.lwall
 
 # Render one frame to PNG without a window (for thumbnails or tests).
-wall-hunt render scenes/bone-halo.toml frame.png --time 8 --size 1920x1080 --mouse -350,150 --click-at 7.9
+wall-hunt render scenes/death-roots.toml frame.png --time 8 --size 1920x1080 --mouse -350,150 --click-at 7.9
 ```
 
 Preview keys:
