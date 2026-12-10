@@ -539,7 +539,7 @@ impl Tree {
             let push = wave_push(w.waves, s.end);
             if push != Vec2::ZERO {
                 let perp = dir(s.angle).perp();
-                s.bend_v += perp.dot(push).signum() * push.length() * 1.4 / (1.0 + s.r0 * 0.05);
+                s.bend_v += perp.dot(push).signum() * push.length() * 0.45 * w.wave_force / (1.0 + s.r0 * 0.05);
             }
             spring(&mut s.bend, &mut s.bend_v, target, 40.0, 7.0, dt);
         }
@@ -562,7 +562,7 @@ impl Tree {
                     // Torn off: becomes a falling leaf and regrows later.
                     self.falling.push(Falling {
                         pos: at,
-                        vel: push / k * self.rng.range(220.0, 520.0) * k + vec2(0.0, -60.0),
+                        vel: push / k * self.rng.range(60.0, 160.0) * k * w.wave_force + vec2(0.0, -20.0),
                         rot: s.angle + l.rel,
                         rotv: self.rng.sym(6.0),
                         size: l.size,
@@ -572,7 +572,7 @@ impl Tree {
                     });
                     l.gone_until = w.t + self.rng.range(4.0, 9.0);
                 } else {
-                    l.bend_v += dir(s.angle + l.rel).perp().dot(push).signum() * k * 3.5;
+                    l.bend_v += dir(s.angle + l.rel).perp().dot(push).signum() * k * 1.2 * w.wave_force;
                 }
             }
             spring(&mut l.bend, &mut l.bend_v, target, 60.0, 6.0, dt);
@@ -711,7 +711,7 @@ impl ArmRt {
         // Flinch from shockwaves: the hand is knocked back and clenches.
         let push = wave_push(w.waves, self.target + self.kick);
         if push != Vec2::ZERO {
-            self.kick_v += push * 1100.0;
+            self.kick_v += push * 350.0 * w.wave_force;
             self.grip = 1.0;
         }
         self.kick_v += (-self.kick * 55.0 - self.kick_v * 7.0) * dt;
@@ -822,7 +822,7 @@ impl PartRt {
                     p.vel += w.mouse_vel * (1.0 - d / 260.0) * dt * 3.0 * w.presence;
                 }
             }
-            p.vel += wave_push(w.waves, p.pos) * 520.0;
+            p.vel += wave_push(w.waves, p.pos) * 160.0 * w.wave_force;
             p.vel = p.vel.clamp_length_max(900.0);
             p.pos += p.vel * dt;
             p.rot += (p.rotv + p.vel.x * 0.004) * dt;
@@ -968,6 +968,7 @@ struct Ctx<'a> {
     gusts: bool,
     repel_radius: f32,
     repel_strength: f32,
+    wave_force: f32,
     half_width: f32,
 }
 
@@ -1090,6 +1091,7 @@ impl World {
             gusts: it.gusts,
             repel_radius: it.repel_radius,
             repel_strength: it.repel_strength,
+            wave_force: it.wave_force.max(0.0),
             half_width: 540.0 * aspect,
         };
         for layer in &mut self.layers {

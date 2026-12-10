@@ -63,6 +63,9 @@ pub struct Interaction {
     pub eye_tracking: bool,
     /// Cursor speed stirs falling particles.
     pub gusts: bool,
+    /// How far a click shockwave moves things (branches, leaves, particles,
+    /// hands). 0 = only visual, 1 = default, higher = stronger.
+    pub wave_force: f32,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -325,6 +328,7 @@ impl Default for Interaction {
             click: ClickAction::Shockwave,
             eye_tracking: true,
             gusts: true,
+            wave_force: 1.0,
         }
     }
 }

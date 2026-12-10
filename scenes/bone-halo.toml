@@ -23,6 +23,7 @@ repel_strength = 0.5
 click = "shockwave"
 eye_tracking = true
 gusts = true
+wave_force = 1.0
 
 [[layer]]
 depth = 0.1

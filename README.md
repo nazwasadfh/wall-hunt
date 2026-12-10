@@ -83,6 +83,8 @@ hold elements:
 What a click does is set per scene in `[interaction]`: `shockwave` (default),
 `lightning`, `regrow` or `none`. A shockwave is an engraved ring that spreads
 from the cursor and hits every element it passes.
+`wave_force` in `[interaction]` sets how far it moves things: `0` keeps
+only the visual ring, `1` is the default, higher is stronger.
 
 Every field and its default is documented in [`src/scene.rs`](src/scene.rs).
 The binary layout is in [docs/FORMAT.md](docs/FORMAT.md).
