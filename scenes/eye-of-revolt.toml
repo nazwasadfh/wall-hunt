@@ -163,7 +163,7 @@ roots = [
   { angle = -150.0, length = 371.0, thickness = 18.0, offset = 50.0 },
   { angle = -40.0,  length = 366.0, thickness = 18.0, offset = 45.0 },
   { angle = 20.0,   length = 374.0, thickness = 16.0, offset = 60.0 },
-  { angle = 130.0,  length = 297.0, thickness = 16.0, offset = 40.0 },
+  { angle = 160.0,  length = 300.0, thickness = 16.0, offset = 40.0 },
 ]
 
 # Independent trees around the eye, growing in from the frame edges.
@@ -275,12 +275,13 @@ roots = [
   { angle = 105.0, length = 170.0, thickness = 14.0 },
 ]
 
-# Low trees along the bottom edge, so the leaves are not all at the sides.
+# Low trees in the bottom corners. The bottom centre stays empty: desktop
+# widgets such as an audio visualiser sit there.
 [[layer.element]]
 type = "branches"
 seed = 47
-x = -420.0
-y = 620.0
+x = -920.0
+y = 600.0
 depth = 4
 spread = 38.0
 falloff = 0.7
@@ -291,14 +292,14 @@ grow_time = 3.5
 sway = 1.5
 gnarl = 22.0
 roots = [
-  { angle = -28.0, length = 270.0, thickness = 17.0 },
+  { angle = -50.0, length = 250.0, thickness = 17.0 },
 ]
 
 [[layer.element]]
 type = "branches"
 seed = 48
-x = 380.0
-y = 620.0
+x = 820.0
+y = 600.0
 depth = 4
 spread = 38.0
 falloff = 0.7
@@ -309,26 +310,7 @@ grow_time = 3.5
 sway = 1.5
 gnarl = 22.0
 roots = [
-  { angle = -32.0, length = 270.0, thickness = 16.0 },
-]
-
-[[layer.element]]
-type = "branches"
-seed = 49
-x = -60.0
-y = 640.0
-depth = 3
-spread = 40.0
-falloff = 0.7
-leaf_density = 1.0
-leaf_size = 34.0
-grow_delay = 2.0
-grow_time = 3.5
-sway = 1.6
-gnarl = 24.0
-roots = [
-  { angle = -75.0, length = 130.0, thickness = 15.0 },
-  { angle = -125.0, length = 120.0, thickness = 13.0 },
+  { angle = -130.0, length = 250.0, thickness = 16.0 },
 ]
 
 [[layer.element]]
