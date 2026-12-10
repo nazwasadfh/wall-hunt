@@ -275,10 +275,10 @@ fn shade_leaf(in: VOut, px: f32) -> vec4<f32> {
     let ow = max(1.2 * px, wid * 0.05);
     ink = max(ink, smoothstep(-ow - px, -ow + px, d));
     let fin = finish(tone, ink, cov, in.style);
-    // About a third of the leaves carry the accent much more strongly.
-    let vivid = step(0.68, hash21(vec2(in.seed * 13.7, 7.3)));
-    let plain = tint(fin.rgb, 0.9);
-    let strong = tint_vivid(fin.rgb * (1.0 + 0.3 * u.accent.w), 1.0, 1.6);
+    // About half of the leaves carry the accent much more strongly.
+    let vivid = step(0.5, hash21(vec2(in.seed * 13.7, 7.3)));
+    let plain = tint_vivid(fin.rgb, 1.0, 1.2);
+    let strong = tint_vivid(fin.rgb * (1.0 + 0.55 * u.accent.w), 1.0, 2.0);
     return vec4(mix(plain, strong, vivid), fin.a);
 }
 
