@@ -535,12 +535,6 @@ impl Tree {
                     target = sign * f * 0.45 / (1.0 + s.r0 * 0.06);
                 }
             }
-            // A passing shockwave whips the segment away from its center.
-            let push = wave_push(w.waves, s.end);
-            if push != Vec2::ZERO {
-                let perp = dir(s.angle).perp();
-                s.bend_v += perp.dot(push).signum() * push.length() * 0.45 * w.wave_force / (1.0 + s.r0 * 0.05);
-            }
             spring(&mut s.bend, &mut s.bend_v, target, 40.0, 7.0, dt);
         }
         for l in &mut self.leaves {
@@ -571,8 +565,6 @@ impl Tree {
                         seed: l.seed,
                     });
                     l.gone_until = w.t + self.rng.range(4.0, 9.0);
-                } else {
-                    l.bend_v += dir(s.angle + l.rel).perp().dot(push).signum() * k * 1.2 * w.wave_force;
                 }
             }
             spring(&mut l.bend, &mut l.bend_v, target, 60.0, 6.0, dt);

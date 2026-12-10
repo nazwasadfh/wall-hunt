@@ -72,7 +72,7 @@ hold elements:
 | `heart` | engraved anatomical heart, beating | beats faster as the cursor comes closer; beats hard on click |
 | `eye` | engraved eye with lids, lashes and iris | follows the cursor, pupil narrows when it is close, blinks on click |
 | `skull` | engraved skull with ember eyes | eyes follow the cursor and glow brighter nearby; jaw snaps on click |
-| `branches` | a branching tree grown from a seed, with leaves | grows in on start, sways, bends away from the cursor; shockwaves shake it and tear leaves off, which fall and grow back |
+| `branches` | a branching tree grown from a seed, with leaves | grows in on start, sways, bends away from the cursor; shockwaves do not move it, but tear some leaves off, which fall and grow back |
 | `arm` | skeletal arm and hand (2-bone IK) | reaches for the cursor, fingers close when close; flinches from shockwaves |
 | `ring` | rotating ring, optionally broken into arcs; `style` is `ticks`, `hoop` (double line with notches) or `beads` | none |
 | `rays` | streaks flying outward from a center | speed up after lightning |
