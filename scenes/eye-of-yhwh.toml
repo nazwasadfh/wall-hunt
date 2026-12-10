@@ -39,7 +39,7 @@ x = -1100.0
 y = -760.0
 depth = 3
 spread = 30.0
-leaf_density = 1.6
+leaf_density = 1.1
 leaf_size = 41.0
 grow_delay = 0.0
 grow_time = 2.5
@@ -176,7 +176,7 @@ y = 600.0
 depth = 4
 spread = 30.0
 falloff = 0.72
-leaf_density = 2.0
+leaf_density = 1.3
 leaf_size = 38.0
 grow_delay = 1.2
 grow_time = 4.0
@@ -212,7 +212,7 @@ y = -80.0
 depth = 4
 spread = 30.0
 falloff = 0.7
-leaf_density = 2.0
+leaf_density = 1.2
 leaf_size = 36.0
 grow_delay = 0.9
 grow_time = 4.0
@@ -276,6 +276,62 @@ roots = [
   { angle = 105.0, length = 170.0, thickness = 14.0 },
 ]
 
+# Low trees along the bottom edge, so the leaves are not all at the sides.
+[[layer.element]]
+type = "branches"
+seed = 47
+x = -420.0
+y = 620.0
+depth = 4
+spread = 38.0
+falloff = 0.7
+leaf_density = 2.4
+leaf_size = 36.0
+grow_delay = 1.4
+grow_time = 3.5
+sway = 1.5
+gnarl = 22.0
+roots = [
+  { angle = -28.0, length = 270.0, thickness = 17.0 },
+]
+
+[[layer.element]]
+type = "branches"
+seed = 48
+x = 380.0
+y = 620.0
+depth = 4
+spread = 38.0
+falloff = 0.7
+leaf_density = 2.4
+leaf_size = 36.0
+grow_delay = 1.8
+grow_time = 3.5
+sway = 1.5
+gnarl = 22.0
+roots = [
+  { angle = -32.0, length = 270.0, thickness = 16.0 },
+]
+
+[[layer.element]]
+type = "branches"
+seed = 49
+x = -60.0
+y = 640.0
+depth = 3
+spread = 40.0
+falloff = 0.7
+leaf_density = 2.4
+leaf_size = 34.0
+grow_delay = 2.0
+grow_time = 3.5
+sway = 1.6
+gnarl = 24.0
+roots = [
+  { angle = -75.0, length = 170.0, thickness = 15.0 },
+  { angle = -125.0, length = 160.0, thickness = 13.0 },
+]
+
 [[layer.element]]
 type = "eye"
 seed = 3
@@ -305,7 +361,7 @@ fog = 0.35
 type = "branches"
 seed = 21
 x = -1150.0
-y = 720.0
+y = 780.0
 depth = 2
 spread = 26.0
 falloff = 0.6
@@ -315,7 +371,7 @@ grow_delay = 1.0
 grow_time = 3.0
 sway = 0.6
 roots = [
-  { angle = -30.0, length = 476.0, thickness = 45.0 },
+  { angle = -14.0, length = 560.0, thickness = 45.0 },
 ]
 
 [[layer.element]]
