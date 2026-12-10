@@ -158,6 +158,22 @@ index af5ee20..3e4c25c 100644
                  // Only shown under a radius 48 blur, so a small decode looks the same
                  // and stays small enough for the pixmap cache to keep it between openings
                  sourceSize: Qt.size(480, 480)
+diff --git a/scripts/colors/applycolor.sh b/scripts/colors/applycolor.sh
+index 2aab8df..9196134 100755
+--- a/scripts/colors/applycolor.sh
++++ b/scripts/colors/applycolor.sh
+@@ -41,8 +41,9 @@ apply_kitty() {
+     sed -i "s/${colorlist[$i]} #/${colorvalues[$i]#\#}/g" "$STATE_DIR"/user/generated/terminal/kitty-theme.conf
+   done
+ 
+-  # Reload
+-  kill -SIGUSR1 $(pidof kitty)
++  # Reload every kitty instance. Not `kill $(pidof kitty)`: IFS is a newline
++  # here, so several pids would reach kill as one invalid argument.
++  pkill -USR1 -x kitty 2>/dev/null || true
+ }
+ 
+ apply_anyterm() {
 diff --git a/scripts/colors/switchwall.sh b/scripts/colors/switchwall.sh
 index 131ae81..68d9f73 100755
 --- a/scripts/colors/switchwall.sh

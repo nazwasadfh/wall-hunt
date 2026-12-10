@@ -265,6 +265,12 @@ The next section says what each change does, so you can redo it by hand.
 - `check_and_prompt_upscale` skips `.lwall` files. Otherwise it asks whether
   to upscale a "small image" it cannot measure, and waits for an answer.
 
+**`scripts/colors/applycolor.sh`**: a fix unrelated to scenes. It reloaded
+kitty with `kill -SIGUSR1 $(pidof kitty)`, but the script sets `IFS` to a
+newline, so with several kitty processes all their pids reached `kill` as one
+invalid argument (`kill: '70674 67301 ...': not a pid`) and no open kitty
+window took the new colours. It now uses `pkill -USR1 -x kitty`.
+
 **Treat `.lwall` like a video.** These files test the wallpaper path for
 video extensions; the patch adds `.lwall` to each test:
 
@@ -352,6 +358,10 @@ Under the hood it calls II's own
 `switchwall.sh --scheme-name clear --color HEX --noswitch` (or `--noswitch
 --image <current wallpaper>` for `wallpaper`), so the wallpaper is left
 alone: a running scene is not restarted, it only fades to the new accents.
+II's own output (logs of the KDE colour tool, a harmless traceback when
+KWin is not running) goes to `$XDG_RUNTIME_DIR/wall-hunt-palette.log`; the
+script prints only the new setting, or the end of the log if II fails.
+
 It works on the quickshell config `install.sh` patched; run from the repo
 without installing, it uses the config quickshell is running. Set `II_DIR`
 to point it at another one.

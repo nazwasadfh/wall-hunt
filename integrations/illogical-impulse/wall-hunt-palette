@@ -68,6 +68,16 @@ declare -A PRESETS=(
 
 die() { echo "wall-hunt-palette: $*" >&2; exit 1; }
 
+# II's colour scripts are chatty (KDE colour tool logs, harmless tracebacks
+# when KWin is not running). Keep their output in a log; show it on failure.
+LOG="${XDG_RUNTIME_DIR:-/tmp}/wall-hunt-palette.log"
+run_switchwall() {
+    if ! "$SWITCHWALL" "$@" </dev/null >"$LOG" 2>&1; then
+        tail -n 20 "$LOG" >&2
+        die "switchwall.sh failed, full output in $LOG"
+    fi
+}
+
 current() {
     local accent scheme type
     accent=$(jq -r '.appearance.palette.accentColor // ""' "$CONFIG")
@@ -120,7 +130,7 @@ case "$choice" in
         [[ -n "$wall" && -f "$wall" ]] || die "no current wallpaper in $CONFIG"
         # --image with --noswitch only regenerates colours: the wallpaper
         # (and a running scene) is left alone.
-        "$SWITCHWALL" --scheme-name clear --color clear "${type_args[@]}" --noswitch --image "$wall"
+        run_switchwall --scheme-name clear --color clear "${type_args[@]}" --noswitch --image "$wall"
         ;;
     *)
         if [[ -n "${PRESETS[$choice]:-}" ]]; then
@@ -130,7 +140,7 @@ case "$choice" in
         else
             die "unknown palette '$choice' (see: wall-hunt-palette list)"
         fi
-        "$SWITCHWALL" --scheme-name clear --color "$hex" "${type_args[@]}" --noswitch
+        run_switchwall --scheme-name clear --color "$hex" "${type_args[@]}" --noswitch
         ;;
 esac
 current
