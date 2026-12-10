@@ -1,3 +1,4 @@
+mod daemon;
 mod format;
 mod preview;
 mod render;
@@ -16,6 +17,8 @@ const USAGE: &str = "\
 wall-hunt: procedural live wallpapers
 
 USAGE:
+  wall-hunt daemon <scene> [--layer background|bottom] [--fps N] [--output NAME]... [--ipc SOCKET] [--replace]
+  wall-hunt stop
   wall-hunt preview <scene.toml|scene.lwall>
   wall-hunt pack <scene.toml> [out.lwall]
   wall-hunt unpack <scene.lwall> [out.toml]
@@ -23,7 +26,17 @@ USAGE:
   wall-hunt render <scene> <out.png> [--time SECONDS] [--size WxH] [--mouse X,Y] [--click-at SECONDS]
 
 Preview keys: Esc/Q quit, F fullscreen, R regrow, Space pause.
-In preview, a .toml source is reloaded when the file changes.";
+In preview and daemon mode, the scene file is reloaded when it changes.
+
+daemon draws the scene as the desktop wallpaper on wlr-layer-shell
+compositors (Hyprland, Sway, ...), one surface per monitor.
+  --layer   background (default) or bottom; use bottom when another program,
+            such as a quickshell desktop, draws its own wallpaper on top
+  --fps     frame rate cap, overrides the scene's
+  --output  only these monitors (repeatable), e.g. --output eDP-1
+  --ipc     create an mpv-style JSON IPC socket at SOCKET; it supports the
+            `pause` property, so mpvpaper controls (Illogical Impulse) work
+  --replace stop an already running daemon first";
 
 fn main() {
     if let Err(e) = run() {
@@ -41,6 +54,18 @@ fn run() -> Result<()> {
     let rest = &args[1..];
     match cmd.as_str() {
         "preview" => preview::run(PathBuf::from(arg(rest, 0)?)),
+        "daemon" => daemon_cmd(rest),
+        "stop" => match daemon::running_pid() {
+            Some(pid) => {
+                daemon::stop(pid)?;
+                println!("stopped wall-hunt daemon (pid {pid})");
+                Ok(())
+            }
+            None => {
+                println!("no wall-hunt daemon is running");
+                Ok(())
+            }
+        },
         "pack" => pack(rest),
         "unpack" => unpack(rest),
         "info" => info(Path::new(arg(rest, 0)?)),
@@ -51,6 +76,22 @@ fn run() -> Result<()> {
         }
         other => bail!("unknown command `{other}`\n\n{USAGE}"),
     }
+}
+
+fn daemon_cmd(args: &[String]) -> Result<()> {
+    let scene = PathBuf::from(arg(args, 0)?);
+    let scene = scene.canonicalize().with_context(|| format!("scene not found: {}", scene.display()))?;
+    let layer = daemon::parse_layer(flag(args, "--layer").unwrap_or("background"))?;
+    let fps = flag(args, "--fps").map(str::parse).transpose().context("--fps must be a number")?;
+    let outputs = args
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| *a == "--output")
+        .filter_map(|(i, _)| args.get(i + 1).cloned())
+        .collect();
+    let replace = args.iter().any(|a| a == "--replace");
+    let ipc = flag(args, "--ipc").map(PathBuf::from);
+    daemon::run(daemon::Options { scene, layer, fps, outputs, replace, ipc })
 }
 
 fn arg(args: &[String], i: usize) -> Result<&str> {

@@ -9,8 +9,9 @@ mouse), and the player draws it in real time on the GPU.
 | --- | --- |
 | ![Death Roots](docs/death-roots.jpg) | ![Bone Halo](docs/bone-halo.jpg) |
 
-Status: prototype. It opens a preview window. It does not run as a desktop
-background yet (see [Roadmap](#roadmap)).
+Status: prototype. It runs as a desktop wallpaper on Wayland compositors with
+`wlr-layer-shell` (Hyprland, Sway, river, KDE), and has a preview window for
+editing scenes.
 
 ## Why not video
 
@@ -57,6 +58,66 @@ Preview keys:
 | R | grow the branches again |
 | Space | pause |
 | Left click | the scene's click action (a shockwave by default) |
+
+## Run as the wallpaper
+
+```sh
+wall-hunt daemon scenes/death-roots.lwall          # all monitors
+wall-hunt daemon scene.lwall --output eDP-1 --fps 30
+wall-hunt stop
+```
+
+The daemon puts one layer surface on each monitor, on the `background` layer
+by default. Use `--layer bottom` when another program draws an opaque
+wallpaper above the background layer. `--replace` stops a daemon that is
+already running.
+
+- Cursor: on Hyprland the position comes from its IPC socket, so the scene
+  follows the cursor even over windows. Elsewhere it follows the cursor only
+  over bare desktop.
+- Clicks reach the wallpaper only on bare desktop.
+- Covered monitors get no frame callbacks from the compositor, so a hidden
+  wallpaper does no work.
+- The scene file is reloaded when it changes.
+- Cost: about 2% of one CPU core at 60 fps on an Intel UHD 620-class GPU.
+
+### Pause over IPC
+
+`--ipc SOCKET` creates a socket that speaks a small part of mpv's JSON IPC:
+`get_property`, `set_property` and `cycle` on `pause`, and `quit`. Tools
+written for mpvpaper can pause and resume the wallpaper with it:
+
+```sh
+echo '{"command":["set_property","pause",true]}' | socat - UNIX-CONNECT:SOCKET
+```
+
+A paused wallpaper uses about 0.5% of one core.
+
+### Illogical Impulse (end-4 dots)
+
+Illogical Impulse runs video wallpapers with mpvpaper from
+`scripts/colors/switchwall.sh`. To make it treat `.lwall` scenes the same way:
+
+1. Install the binary: `install -m755 target/release/wall-hunt ~/.local/bin/`.
+   Set `WALL_HUNT_BIN` if you put it elsewhere.
+2. In `switchwall.sh`, for a `.lwall` path:
+   - render one frame to `mpvpaper_thumbnails/` with `wall-hunt render`, for
+     colour generation;
+   - start `wall-hunt daemon <scene> --ipc $XDG_RUNTIME_DIR/mpvpaper-wall-hunt.sock --replace`;
+   - write `__restore_video_wallpaper.sh`, so the scene comes back at login;
+   - skip the upscale prompt.
+
+   Run `wall-hunt stop` wherever the script kills mpvpaper.
+3. Add `|| path.endsWith(".lwall")` to the `wallpaperIsVideo` checks in
+   `Appearance.qml`, `Background.qml` and `AbstractBackgroundWidget.qml`. The
+   shell's own background then turns transparent and shows the scene.
+4. Add `"lwall"` to `extensions` in `services/Wallpapers.qml`, and render
+   picker thumbnails with `wall-hunt render` in `ThumbnailImage.qml` and
+   `generate-thumbnails-magick.sh`.
+
+Then pick a `.lwall` in the wallpaper picker. The scene follows the shell's
+pause button and its pause-on-battery setting, because `LiveWallpaper.qml`
+talks to every `mpvpaper-*.sock`.
 
 ## Make your own scene
 
@@ -108,10 +169,7 @@ pointing down. Wider screens show more of the canvas at the sides.
 
 ## Roadmap
 
-- Run as a real background: a `wlr-layer-shell` surface on Wayland
-  (Hyprland, Sway, KDE), one per output, with the cursor position read from
-  the compositor.
-- Pause or drop to a low frame rate when the wallpaper is fully covered or on
-  battery.
+- Read the cursor from the compositor on Sway and KDE too, not only Hyprland.
+- Pause on battery without a shell telling it to.
 - More elements (candles, crows, moths), and an `IMGS` chunk for
   embedding your own line-art layers.
