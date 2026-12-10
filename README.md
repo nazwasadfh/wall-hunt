@@ -1,7 +1,7 @@
 # wall-hunt
 
-Procedural live wallpapers in a monochrome ink-engraving style: an anatomical
-heart, a watching eye, roots, leaves, bones. A wallpaper is not a video. It is a small `.lwall`
+Procedural live wallpapers in a monochrome ink-engraving style: a watching
+eye, roots, leaves, bones. A wallpaper is not a video. It is a small `.lwall`
 file that describes a scene (shapes, seeds, timings and how it reacts to the
 mouse), and the player draws it in real time on the GPU.
 
@@ -19,7 +19,7 @@ background yet (see [Roadmap](#roadmap)).
 | Size | 11–14 MB | under 1 KB |
 | Length | 15–19 s, visible jump on loop | endless, nothing repeats exactly |
 | Resolution | fixed 1920x1080 | any size, drawn at native resolution |
-| Interaction | none | parallax, branches bend away from the cursor, the heart beats faster near it, the eye watches it, hands reach for it, click sends a shockwave |
+| Interaction | none | parallax, branches bend away from the cursor, the eye watches it, hands reach for it, click sends a shockwave |
 | CPU in preview | video decode | about 6% of one core at 60 fps (Intel Tiger Lake iGPU) |
 
 ## Build

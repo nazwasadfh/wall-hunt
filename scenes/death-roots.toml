@@ -1,6 +1,7 @@
-# Death Roots: an engraved heart whose vessels grow into roots and branches.
-# It beats faster as the cursor comes closer. Click to send a shockwave that
-# shakes the branches and tears leaves off; they fall and grow back.
+# Death Roots: an engraved eye in a nest of roots and branches. It watches
+# the cursor, and its pupil narrows when the cursor comes close. Click to send
+# a shockwave: the eye blinks, branches shake and leaves tear off, then fall
+# and grow back.
 
 [meta]
 name = "Death Roots"
@@ -70,7 +71,7 @@ size = 30.0
 speed = 30.0
 wind = 10.0
 
-# Middle: the heart, and everything that grows out of it.
+# Middle: the eye, and the roots around it.
 [[layer]]
 depth = 0.5
 
@@ -81,93 +82,40 @@ intensity = 0.07
 color = [0.9, 0.88, 0.84]
 pulse = 0.08
 
-# Roots under and behind the heart.
+# Roots growing out from behind the eye.
 [[layer.element]]
 type = "branches"
 seed = 4
-x = 10.0
-y = 60.0
-depth = 3
-spread = 30.0
-falloff = 0.68
-leaf_density = 2.0
-leaf_size = 42.0
-grow_delay = 1.6
-grow_time = 4.0
-sway = 1.0
-gnarl = 26.0
-roots = [
-  { angle = 170.0, length = 300.0, thickness = 26.0, offset = 140.0 },
-  { angle = 10.0,  length = 300.0, thickness = 26.0, offset = 140.0 },
-  { angle = 125.0, length = 230.0, thickness = 22.0, offset = 160.0 },
-  { angle = 62.0,  length = 230.0, thickness = 22.0, offset = 200.0 },
-]
-
-# Out of the three arteries on top of the aortic arch.
-[[layer.element]]
-type = "branches"
-seed = 7
-x = 13.0
-y = -151.0
+x = 0.0
+y = 20.0
 depth = 4
 spread = 32.0
-falloff = 0.74
-leaf_density = 2.2
-leaf_size = 44.0
-grow_delay = 0.4
+falloff = 0.72
+leaf_density = 2.0
+leaf_size = 42.0
+grow_delay = 0.6
 grow_time = 5.0
-sway = 1.4
-gnarl = 22.0
+sway = 1.3
+gnarl = 24.0
 roots = [
-  { angle = -125.0, length = 240.0, thickness = 14.0, offset = 86.0 },
-  { angle = -90.0,  length = 270.0, thickness = 14.0, offset = 96.0 },
-  { angle = -55.0,  length = 240.0, thickness = 14.0, offset = 86.0 },
-]
-
-# Out of the vena cava and the pulmonary artery.
-[[layer.element]]
-type = "branches"
-seed = 9
-x = -104.0
-y = -182.0
-depth = 4
-spread = 30.0
-falloff = 0.74
-leaf_density = 2.2
-leaf_size = 44.0
-grow_delay = 0.8
-grow_time = 4.5
-sway = 1.4
-gnarl = 22.0
-roots = [
-  { angle = -100.0, length = 300.0, thickness = 18.0 },
+  { angle = -165.0, length = 300.0, thickness = 24.0, offset = 230.0 },
+  { angle = -125.0, length = 260.0, thickness = 20.0, offset = 170.0 },
+  { angle = -90.0,  length = 280.0, thickness = 20.0, offset = 150.0 },
+  { angle = -55.0,  length = 260.0, thickness = 20.0, offset = 170.0 },
+  { angle = -15.0,  length = 300.0, thickness = 24.0, offset = 230.0 },
+  { angle = 15.0,   length = 280.0, thickness = 22.0, offset = 230.0 },
+  { angle = 165.0,  length = 280.0, thickness = 22.0, offset = 230.0 },
+  { angle = 120.0,  length = 240.0, thickness = 20.0, offset = 150.0 },
+  { angle = 60.0,   length = 240.0, thickness = 20.0, offset = 150.0 },
 ]
 
 [[layer.element]]
-type = "branches"
-seed = 10
-x = 117.0
-y = -122.0
-depth = 4
-spread = 30.0
-falloff = 0.74
-leaf_density = 2.2
-leaf_size = 44.0
-grow_delay = 0.8
-grow_time = 4.5
-sway = 1.4
-gnarl = 22.0
-roots = [
-  { angle = -25.0, length = 300.0, thickness = 13.0 },
-]
-
-[[layer.element]]
-type = "heart"
+type = "eye"
+seed = 3
 x = 0.0
-y = 0.0
-size = 260.0
-bpm = 48.0
-excitement = 1.4
+y = 20.0
+size = 250.0
+blink = [3.0, 8.0]
 
 # Ambient storm in the distance. Clicks do not trigger it.
 [[layer.element]]
