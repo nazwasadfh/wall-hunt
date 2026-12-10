@@ -343,8 +343,9 @@ impl EyeRt {
         }
         let b = (self.blink_age / BLINK_TIME).clamp(0.0, 1.0);
         // The lids part only once the eye has mostly grown in.
-        let open = (1.0 - (PI * b).sin().max(0.0).powf(0.6)) * smoothstep(0.35, 1.0, show);
-        let size = self.cfg.size * (0.55 + 0.45 * show);
+        let open = (1.0 - (PI * b).sin().max(0.0).powf(0.6)) * smoothstep(0.45, 0.9, show);
+        // Overshoots on the way in and out: a hard pop rather than a fade.
+        let size = self.cfg.size * (0.45 + 0.55 * show + 0.22 * (PI * show).sin());
         o.push(
             KIND_EYE,
             vec2(self.cfg.x, self.cfg.y),
@@ -1159,16 +1160,17 @@ impl World {
 
     /// The eye: opens and grows on start, closes and shrinks on fold.
     fn eye_show(&self) -> f32 {
-        let opening = ease((self.t - 0.2) / 1.5);
-        let closing = ease((self.fold() - 0.3) / 0.55);
+        // Snaps open fast and shuts fast.
+        let opening = ease((self.t - 0.15) / 0.45);
+        let closing = ease((self.fold() - 0.35) / 0.25);
         opening * (1.0 - closing)
     }
 
     /// Ring `i` (counted from the first in the scene) swings out after the
     /// eye opens and collapses into it on fold.
     fn ring_show(&self, i: usize) -> f32 {
-        let opening = ease((self.t - 0.6 - 0.22 * i as f32) / 1.3);
-        let closing = ease((self.fold() - 0.15 - 0.06 * i as f32) / 0.55);
+        let opening = ease((self.t - 0.4 - 0.1 * i as f32) / 0.6);
+        let closing = ease((self.fold() - 0.15 - 0.04 * i as f32) / 0.35);
         opening * (1.0 - closing)
     }
 
