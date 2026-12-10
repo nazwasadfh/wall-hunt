@@ -45,6 +45,10 @@ pub struct Uniforms {
     pub paper: [f32; 4],
     pub ink: [f32; 4],
     pub misc: [f32; 4],
+    /// Theme accent: rgb, strength in w (0 = monochrome).
+    pub accent: [f32; 4],
+    /// Second accent colour: rgb, w unused.
+    pub accent2: [f32; 4],
 }
 
 pub struct Renderer {

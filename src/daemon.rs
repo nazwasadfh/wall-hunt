@@ -55,6 +55,7 @@ pub struct Options {
     pub replace: bool,
     /// Path of an mpv-style JSON IPC socket (`pause` property only).
     pub ipc: Option<PathBuf>,
+    pub accent: crate::theme::Fader,
 }
 
 pub fn parse_layer(s: &str) -> Result<Layer> {
@@ -256,6 +257,7 @@ impl Daemon {
             return;
         }
         self.last_check = Instant::now();
+        self.opts.accent.poll();
         let m = mtime(&self.opts.scene);
         if m == self.mtime {
             return;
@@ -331,7 +333,8 @@ impl Daemon {
             }
         };
         let view = tex.texture.create_view(&Default::default());
-        let uniforms = out.world.uniforms(w, h);
+        let mut uniforms = out.world.uniforms(w, h);
+        self.opts.accent.apply(dt, &mut uniforms);
         let renderer = out.renderer.as_mut().unwrap();
         renderer.draw(&view, &uniforms, &out.insts);
         // The frame request must be pending before wgpu commits the surface.

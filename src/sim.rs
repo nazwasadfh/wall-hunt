@@ -1215,6 +1215,8 @@ impl World {
             paper: c(s.paper),
             ink: c(s.ink),
             misc: [s.vignette, s.hatch_density, 0.0, 0.0],
+            accent: [0.0; 4],
+            accent2: [0.0; 4],
         }
     }
 }

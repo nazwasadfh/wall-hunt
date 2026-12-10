@@ -81,6 +81,24 @@ already running.
 - The scene file is reloaded when it changes.
 - Cost: about 2% of one CPU core at 60 fps on an Intel UHD 620-class GPU.
 
+### Colour accents
+
+The scenes are monochrome. An accent lightly tints the iris, the rings, the
+glow, the click wave and the faint light pools in the background:
+
+```sh
+wall-hunt daemon scene.lwall --accent '#c4a7e7,#ebbcba'   # primary, secondary
+wall-hunt daemon scene.lwall --accent-from-ii             # follow the shell theme
+```
+
+`--accent-from-ii` reads the Illogical Impulse theme. With a named scheme
+(`appearance.palette.namedScheme`) or a manual `accentColor`, the accents are
+`primary` and `secondary` from `~/.local/state/quickshell/user/generated/colors.json`.
+With Material You colours, which the shell takes from the wallpaper itself, the
+scene keeps its own colours. The daemon watches both files and fades the
+accent in or out when the theme changes. `--accent-strength K` (0 to 1) scales
+the effect. `wall-hunt render` takes the same options.
+
 ### Pause over IPC
 
 `--ipc SOCKET` creates a socket that speaks a small part of mpv's JSON IPC:
@@ -103,7 +121,7 @@ Illogical Impulse runs video wallpapers with mpvpaper from
 2. In `switchwall.sh`, for a `.lwall` path:
    - render one frame to `mpvpaper_thumbnails/` with `wall-hunt render`, for
      colour generation;
-   - start `wall-hunt daemon <scene> --ipc $XDG_RUNTIME_DIR/mpvpaper-wall-hunt.sock --replace`;
+   - start `wall-hunt daemon <scene> --ipc $XDG_RUNTIME_DIR/mpvpaper-wall-hunt.sock --accent-from-ii --replace`;
    - write `__restore_video_wallpaper.sh`, so the scene comes back at login;
    - skip the upscale prompt.
 

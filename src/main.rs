@@ -4,6 +4,7 @@ mod preview;
 mod render;
 mod scene;
 mod sim;
+mod theme;
 
 use std::path::{Path, PathBuf};
 
@@ -17,13 +18,13 @@ const USAGE: &str = "\
 wall-hunt: procedural live wallpapers
 
 USAGE:
-  wall-hunt daemon <scene> [--layer background|bottom] [--fps N] [--output NAME]... [--ipc SOCKET] [--replace]
+  wall-hunt daemon <scene> [--layer background|bottom] [--fps N] [--output NAME]... [--ipc SOCKET] [--replace] [ACCENT]
   wall-hunt stop
   wall-hunt preview <scene.toml|scene.lwall>
   wall-hunt pack <scene.toml> [out.lwall]
   wall-hunt unpack <scene.lwall> [out.toml]
   wall-hunt info <scene.lwall|scene.toml>
-  wall-hunt render <scene> <out.png> [--time SECONDS] [--size WxH] [--mouse X,Y] [--click-at SECONDS]
+  wall-hunt render <scene> <out.png> [--time SECONDS] [--size WxH] [--mouse X,Y] [--click-at SECONDS] [ACCENT]
 
 Preview keys: Esc/Q quit, F fullscreen, R regrow, Space pause.
 In preview and daemon mode, the scene file is reloaded when it changes.
@@ -36,7 +37,14 @@ compositors (Hyprland, Sway, ...), one surface per monitor.
   --output  only these monitors (repeatable), e.g. --output eDP-1
   --ipc     create an mpv-style JSON IPC socket at SOCKET; it supports the
             `pause` property, so mpvpaper controls (Illogical Impulse) work
-  --replace stop an already running daemon first";
+  --replace stop an already running daemon first
+
+ACCENT: light colour accents on the eye, rings, glow and click wave.
+  --accent #RRGGBB[,#RRGGBB]  fixed primary (and secondary) colour
+  --accent-from-ii            follow the Illogical Impulse theme: its named
+                              scheme's colours, none for Material You colours
+                              (those come from the wallpaper itself)
+  --accent-strength K         0..1, default 1";
 
 fn main() {
     if let Err(e) = run() {
@@ -91,7 +99,8 @@ fn daemon_cmd(args: &[String]) -> Result<()> {
         .collect();
     let replace = args.iter().any(|a| a == "--replace");
     let ipc = flag(args, "--ipc").map(PathBuf::from);
-    daemon::run(daemon::Options { scene, layer, fps, outputs, replace, ipc })
+    let accent = theme::from_args(args)?;
+    daemon::run(daemon::Options { scene, layer, fps, outputs, replace, ipc, accent })
 }
 
 fn arg(args: &[String], i: usize) -> Result<&str> {
@@ -196,7 +205,9 @@ fn render(args: &[String]) -> Result<()> {
     }
     let mut insts = Vec::new();
     world.emit(aspect, &mut insts);
-    let pixels = render::render_offscreen(w, h, &world.uniforms(w, h), &insts)?;
+    let mut uniforms = world.uniforms(w, h);
+    theme::from_args(args)?.apply(0.0, &mut uniforms);
+    let pixels = render::render_offscreen(w, h, &uniforms, &insts)?;
     let file = std::fs::File::create(&out)?;
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
     enc.set_color(png::ColorType::Rgba);

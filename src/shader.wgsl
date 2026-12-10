@@ -14,6 +14,8 @@ struct Uniforms {
     paper: vec4<f32>,
     ink: vec4<f32>,
     misc: vec4<f32>,     // x: vignette, y: hatch density
+    accent: vec4<f32>,   // theme accent rgb, w: strength (0 = monochrome)
+    accent2: vec4<f32>,  // second accent rgb
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -179,6 +181,17 @@ fn hatch(tone: f32, c1: f32, c2: f32) -> f32 {
 
 fn coverage(d: f32, soft: f32) -> f32 {
     return 1.0 - smoothstep(-soft, soft, d);
+}
+
+// Tints a colour toward an accent, keeping its brightness, by k * strength.
+fn tint_with(c: vec3<f32>, acc: vec3<f32>, k: f32) -> vec3<f32> {
+    let w = vec3(0.299, 0.587, 0.114);
+    let target_col = acc * (dot(c, w) / max(dot(acc, w), 0.05));
+    return mix(c, target_col, clamp(k * u.accent.w, 0.0, 1.0));
+}
+
+fn tint(c: vec3<f32>, k: f32) -> vec3<f32> {
+    return tint_with(c, u.accent.rgb, k);
 }
 
 // Shared final step: mix paper and ink, apply fog and opacity, premultiply.
@@ -579,6 +592,7 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     ball_light *= mix(0.35, 1.0, smoothstep(0.0, 0.22, -d_open + max(q.y, 0.0) * 0.6));
     var ball_ink = hatch(ball_light, (q.y - z * 0.2) * size, (q.x - q.y) * size);
     var ball_paper = ball_light;
+    var iris_m = 0.0;
 
     let ic = vec2(look.x * 0.45, look.y * 0.16);
     let ir = 0.36;
@@ -601,6 +615,7 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
         let m = smoothstep(1.0 + px / ir, 1.0 - px / ir, ri);
         ball_ink = mix(ball_ink, iris_ink, m);
         ball_paper = mix(ball_paper, iris_light, m);
+        iris_m = m;
         // Reflections of the lantern.
         let hl = length(q - ic - vec2(-0.1, -0.1)) - 0.055;
         let hl2 = length(q - ic - vec2(0.07, 0.08)) - 0.022;
@@ -617,6 +632,7 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     ink = max(ink, smoothstep(-0.01 - px, -0.01 + px, outer));
 
     var out = finish(tone, ink, cov_skin, in.style);
+    out = vec4(tint(out.rgb, iris_m * in_open * 0.9), out.a);
     // Lashes are light strokes against the dark background.
     let lash_col = mix(u.paper.rgb, u.bg.rgb, in.style.y) * 0.9;
     let la = lash * (1.0 - cov_skin) * in.style.z;
@@ -646,7 +662,7 @@ fn shade_wave(in: VOut, px: f32) -> vec4<f32> {
     let front = smoothstep(px * 1.5, 0.0, abs(behind)) + smoothstep(px * 1.2, 0.0, abs(behind - 6.0)) * 0.5;
     let v = max(stroke * 0.9, front) * fade;
     if (v <= 0.002) { discard; }
-    let col = u.paper.rgb;
+    let col = tint(u.paper.rgb, 0.75);
     return vec4(col * v, v * 0.8);
 }
 
@@ -721,7 +737,7 @@ fn shade_ring(in: VOut, px: f32) -> vec4<f32> {
         let m = sin(a * arcs + in.p1.y);
         v *= smoothstep(-0.55, -0.35, m);
     }
-    let col = mix(u.paper.rgb, u.bg.rgb, in.style.y);
+    let col = tint(mix(u.paper.rgb, u.bg.rgb, in.style.y), 0.55);
     let alpha = v * in.style.z * in.p1.z;
     if (alpha <= 0.001) { discard; }
     return vec4(col * alpha, alpha);
@@ -731,7 +747,7 @@ fn shade_glow(in: VOut) -> vec4<f32> {
     let r = length(in.local) / in.p0.x;
     let g = exp(-r * r * 4.0) * in.p0.y;
     if (g <= 0.001) { discard; }
-    return vec4(in.p1.rgb * g * in.style.z, in.p1.w * g);
+    return vec4(tint(in.p1.rgb, 0.8) * g * in.style.z, in.p1.w * g);
 }
 
 fn shade_bolt(in: VOut, px: f32) -> vec4<f32> {
@@ -766,8 +782,8 @@ fn shade_bg(in: VOut) -> vec4<f32> {
     var col = u.bg.rgb * (0.7 + 0.6 * n);
     // A faint pool of light that follows the cursor.
     let m = length(in.world - u.mouse) / 700.0;
-    col += u.paper.rgb * 0.018 * exp(-m * m * 3.0);
-    col += u.paper.rgb * 0.02 * exp(-dot(uv, uv) * 1.5);
+    col += tint_with(u.paper.rgb, u.accent2.rgb, 0.8) * 0.018 * exp(-m * m * 3.0);
+    col += tint(u.paper.rgb, 0.8) * 0.02 * exp(-dot(uv, uv) * 1.5);
     return vec4(col, 1.0);
 }
 
