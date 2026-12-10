@@ -314,6 +314,61 @@ roots = [
   { angle = -130.0, length = 250.0, thickness = 16.0 },
 ]
 
+# A few thin, almost bare twigs in the open bottom centre.
+[[layer.element]]
+type = "branches"
+seed = 51
+x = -260.0
+y = 590.0
+depth = 2
+spread = 30.0
+falloff = 0.65
+leaf_density = 0.6
+leaf_size = 26.0
+grow_delay = 2.4
+grow_time = 3.0
+sway = 1.8
+gnarl = 30.0
+roots = [
+  { angle = -78.0, length = 210.0, thickness = 7.5 },
+]
+
+[[layer.element]]
+type = "branches"
+seed = 52
+x = 60.0
+y = 600.0
+depth = 2
+spread = 28.0
+falloff = 0.65
+leaf_density = 0.6
+leaf_size = 26.0
+grow_delay = 2.8
+grow_time = 3.0
+sway = 1.8
+gnarl = 30.0
+roots = [
+  { angle = -97.0, length = 190.0, thickness = 7.5 },
+]
+
+[[layer.element]]
+type = "branches"
+seed = 53
+x = 300.0
+y = 590.0
+depth = 2
+spread = 30.0
+falloff = 0.65
+leaf_density = 0.6
+leaf_size = 26.0
+grow_delay = 3.2
+grow_time = 3.0
+sway = 1.8
+gnarl = 30.0
+roots = [
+  { angle = -108.0, length = 220.0, thickness = 7.5 },
+]
+
 [[layer.element]]
 type = "eye"
 seed = 3
