@@ -27,7 +27,43 @@ pub struct World {
     mouse_vel: Vec2,
     presence: f32,
     flash: f32,
+    /// 1 right after a shockwave click, decays to 0.
+    pulse: f32,
+    waves: Vec<WaveRt>,
     layers: Vec<LayerRt>,
+}
+
+const WAVE_SPEED: f32 = 1150.0;
+const WAVE_LIFE: f32 = 1.5;
+
+struct WaveRt {
+    origin: Vec2,
+    age: f32,
+    seed: f32,
+}
+
+/// A shockwave as seen by one layer during one frame: its front moved from
+/// radius `r0` to `r1`, so anything between was just hit.
+#[derive(Clone, Copy)]
+struct WaveHit {
+    o: Vec2,
+    r0: f32,
+    r1: f32,
+    k: f32,
+}
+
+/// Push at `p` from wave fronts that passed over it this frame (direction
+/// away from the wave center, scaled by strength). Zero if nothing hit.
+fn wave_push(waves: &[WaveHit], p: Vec2) -> Vec2 {
+    let mut push = Vec2::ZERO;
+    for w in waves {
+        let d = p - w.o;
+        let dist = d.length();
+        if dist > w.r0 && dist <= w.r1 {
+            push += d / dist.max(1.0) * w.k / (1.0 + dist / 900.0);
+        }
+    }
+    push
 }
 
 struct LayerRt {
@@ -40,6 +76,8 @@ struct LayerRt {
 
 enum Item {
     Skull(SkullRt),
+    Heart(HeartRt),
+    Eye(EyeRt),
     Tree(Tree),
     Ring(Ring),
     Rays(RaysRt),
@@ -182,6 +220,119 @@ impl SkullRt {
     }
 }
 
+// ---------------------------------------------------------------- heart ----
+
+struct HeartRt {
+    cfg: Heart,
+    phase: f32,
+    rate: f32,
+    kick: f32,
+    seed: f32,
+}
+
+fn bump(x: f32, c: f32, w: f32) -> f32 {
+    let t = (x - c) / w;
+    (-t * t).exp()
+}
+
+impl HeartRt {
+    fn update(&mut self, w: &Ctx, dt: f32) {
+        let c = vec2(self.cfg.x, self.cfg.y);
+        let near = w.presence * smoothstep(self.cfg.size * 5.0, self.cfg.size * 0.8, (w.mouse - c).length());
+        let goal = self.cfg.bpm * (1.0 + near * self.cfg.excitement);
+        self.rate += (goal - self.rate) * (1.0 - (-dt * 1.5).exp());
+        self.phase += dt * self.rate / 60.0;
+        if w.click {
+            self.kick = 1.0;
+        }
+        self.kick *= (-dt * 3.0).exp();
+    }
+
+    fn emit(&self, o: &mut Out) {
+        let f = self.phase.fract();
+        // "Lub-dub": atria contract just before the two ventricle beats.
+        let atria = bump(f, 0.92, 0.05) * 0.05;
+        let k = self.kick;
+        let vent = (bump(f, 0.04, 0.045) + 0.55 * bump(f, 0.22, 0.05)) * 0.055 + k * (k * 18.0).sin().abs() * 0.07;
+        let size = self.cfg.size;
+        o.push(
+            KIND_HEART,
+            vec2(self.cfg.x, self.cfg.y),
+            dir(self.cfg.rotation.to_radians()),
+            vec2(size * 0.85, size * 1.1) + Vec2::splat(o.blur + 2.0),
+            self.seed,
+            [size, vent, atria, 0.0],
+            [0.0; 4],
+            1.0,
+        );
+    }
+}
+
+// ------------------------------------------------------------------ eye ----
+
+struct EyeRt {
+    cfg: Eye,
+    rng: Rng,
+    look: Vec2,
+    pupil: f32,
+    next_blink: f32,
+    blink_age: f32,
+}
+
+const BLINK_TIME: f32 = 0.22;
+
+impl EyeRt {
+    fn new(cfg: Eye) -> Self {
+        let mut rng = Rng::new(cfg.seed);
+        let next_blink = rng.range(cfg.blink[0], cfg.blink[1].max(cfg.blink[0]));
+        EyeRt { cfg, rng, look: Vec2::ZERO, pupil: 0.6, next_blink, blink_age: BLINK_TIME }
+    }
+
+    fn update(&mut self, w: &Ctx, dt: f32) {
+        let c = vec2(self.cfg.x, self.cfg.y);
+        let to = w.mouse - c;
+        let goal = if w.eye_tracking && w.presence > 0.01 {
+            (to / (self.cfg.size * 2.5)).clamp_length_max(1.0) * w.presence
+        } else {
+            // Idle: slow wandering glances.
+            vec2((w.t * 0.23).sin() * 0.6 + (w.t * 0.71).sin() * 0.2, (w.t * 0.17).cos() * 0.4)
+        };
+        // Saccade-like: fast but not instant.
+        self.look += (goal - self.look) * (1.0 - (-dt * 9.0).exp());
+
+        // The cursor is a lantern: the closer it is, the narrower the pupil.
+        let near = w.presence * smoothstep(self.cfg.size * 4.0, self.cfg.size * 0.5, to.length());
+        let pupil_goal = 0.75 - near * 0.6;
+        self.pupil += (pupil_goal - self.pupil) * (1.0 - (-dt * 2.0).exp());
+
+        self.blink_age += dt;
+        if w.t >= self.next_blink {
+            self.blink_age = 0.0;
+            self.next_blink = w.t + self.rng.range(self.cfg.blink[0], self.cfg.blink[1].max(self.cfg.blink[0]));
+        }
+        if w.click {
+            self.blink_age = 0.0;
+            self.pupil = 0.05;
+        }
+    }
+
+    fn emit(&self, o: &mut Out) {
+        let b = (self.blink_age / BLINK_TIME).clamp(0.0, 1.0);
+        let open = 1.0 - (PI * b).sin().max(0.0).powf(0.6);
+        let size = self.cfg.size;
+        o.push(
+            KIND_EYE,
+            vec2(self.cfg.x, self.cfg.y),
+            dir(self.cfg.rotation.to_radians()),
+            vec2(size * 1.25, size * 0.85) + Vec2::splat(o.blur + 2.0),
+            self.cfg.seed as f32 * 0.37,
+            [size, open, self.look.x, self.look.y],
+            [self.pupil, 0.0, 0.0, 0.0],
+            1.0,
+        );
+    }
+}
+
 // ----------------------------------------------------------------- tree ----
 
 struct Seg {
@@ -214,12 +365,28 @@ struct Leaf {
     seed: f32,
     bend: f32,
     bend_v: f32,
+    /// After being torn off by a shockwave the leaf regrows from this time.
+    gone_until: f32,
+}
+
+/// A leaf torn off a branch, tumbling down.
+struct Falling {
+    pos: Vec2,
+    vel: Vec2,
+    rot: f32,
+    rotv: f32,
+    size: f32,
+    curl: f32,
+    side: f32,
+    seed: f32,
 }
 
 struct Tree {
     cfg: Branches,
     segs: Vec<Seg>,
     leaves: Vec<Leaf>,
+    falling: Vec<Falling>,
+    rng: Rng,
 }
 
 struct TreeGen<'a> {
@@ -286,6 +453,7 @@ impl TreeGen<'_> {
                         seed: self.rng.f(),
                         bend: 0.0,
                         bend_v: 0.0,
+                        gone_until: f32::NEG_INFINITY,
                     });
                 }
             }
@@ -329,7 +497,8 @@ impl Tree {
             s.birth = cfg.grow_delay + s.birth / max_path * cfg.grow_time;
             s.dur = (s.dur / max_path * cfg.grow_time).max(1e-3);
         }
-        Tree { cfg, segs, leaves }
+        let rng = Rng::new(cfg.seed ^ 0x5eed);
+        Tree { cfg, segs, leaves, falling: Vec::new(), rng }
     }
 
     fn update(&mut self, w: &Ctx, m: Vec2, dt: f32) {
@@ -366,6 +535,12 @@ impl Tree {
                     target = sign * f * 0.45 / (1.0 + s.r0 * 0.06);
                 }
             }
+            // A passing shockwave whips the segment away from its center.
+            let push = wave_push(w.waves, s.end);
+            if push != Vec2::ZERO {
+                let perp = dir(s.angle).perp();
+                s.bend_v += perp.dot(push).signum() * push.length() * 7.0 / (1.0 + s.r0 * 0.05);
+            }
             spring(&mut s.bend, &mut s.bend_v, target, 40.0, 7.0, dt);
         }
         for l in &mut self.leaves {
@@ -380,8 +555,37 @@ impl Tree {
                     target = dir(s.angle + l.rel).perp().dot(d).signum() * f * 0.9;
                 }
             }
+            let push = wave_push(w.waves, at);
+            if push != Vec2::ZERO && w.t >= l.gone_until {
+                let k = push.length();
+                if self.rng.f() < 0.45 * k {
+                    // Torn off: becomes a falling leaf and regrows later.
+                    self.falling.push(Falling {
+                        pos: at,
+                        vel: push / k * self.rng.range(220.0, 520.0) * k + vec2(0.0, -60.0),
+                        rot: s.angle + l.rel,
+                        rotv: self.rng.sym(6.0),
+                        size: l.size,
+                        curl: l.curl,
+                        side: l.side,
+                        seed: l.seed,
+                    });
+                    l.gone_until = w.t + self.rng.range(4.0, 9.0);
+                } else {
+                    l.bend_v += dir(s.angle + l.rel).perp().dot(push).signum() * k * 14.0;
+                }
+            }
             spring(&mut l.bend, &mut l.bend_v, target, 60.0, 6.0, dt);
         }
+        for f in &mut self.falling {
+            f.vel.y += 160.0 * dt;
+            f.vel *= (-dt * 1.4).exp();
+            f.vel.x += (w.t * 2.0 + f.seed * 30.0).sin() * 40.0 * dt;
+            f.pos += f.vel * dt;
+            f.rot += f.rotv * dt;
+            f.rotv *= (-dt * 0.5).exp();
+        }
+        self.falling.retain(|f| f.pos.y < 700.0 && f.pos.x.abs() < w.half_width + 200.0);
     }
 
     fn emit(&self, o: &mut Out, w: &World) {
@@ -398,7 +602,7 @@ impl Tree {
         for l in &self.leaves {
             let s = &self.segs[l.seg];
             let born = s.birth + s.dur * l.t;
-            let g = smoothstep(0.0, 0.9, tg - born);
+            let g = smoothstep(0.0, 0.9, tg - born) * smoothstep(0.0, 1.5, w.t - l.gone_until);
             if g <= 0.0 {
                 continue;
             }
@@ -411,6 +615,12 @@ impl Tree {
             let center = at + d * len * 0.62;
             let half = vec2(len * 0.72, wid * 0.5 + len * l.curl.abs() * 0.1 + 2.0) + Vec2::splat(o.blur + 2.0);
             o.push(KIND_LEAF, center, d, half, l.seed, [len, wid, l.curl, l.side], [0.0; 4], 1.0);
+        }
+        for f in &self.falling {
+            let len = f.size;
+            let wid = len * 0.42 * (0.35 + 0.65 * (f.rot * 1.3).cos().abs());
+            let half = vec2(len * 0.75, len * 0.4) + Vec2::splat(o.blur + 2.0);
+            o.push(KIND_LEAF, f.pos, dir(f.rot), half, f.seed, [len, wid, f.curl, f.side], [0.0; 4], 1.0);
         }
     }
 }
@@ -475,12 +685,14 @@ struct ArmRt {
     cfg: Arm,
     target: Vec2,
     grip: f32,
+    kick: Vec2,
+    kick_v: Vec2,
 }
 
 impl ArmRt {
     fn new(cfg: Arm) -> Self {
         let target = vec2(cfg.x, cfg.y) + dir(cfg.angle.to_radians()) * cfg.length * 0.75;
-        ArmRt { cfg, target, grip: 0.0 }
+        ArmRt { cfg, target, grip: 0.0, kick: Vec2::ZERO, kick_v: Vec2::ZERO }
     }
 
     fn update(&mut self, w: &Ctx, m: Vec2, dt: f32) {
@@ -496,6 +708,14 @@ impl ArmRt {
         self.target += (goal - self.target) * (1.0 - (-dt * 2.5).exp());
         let grip_goal = prox * smoothstep(len * 0.5, len * 0.05, (m - self.target).length()).max(prox * 0.4);
         self.grip += (grip_goal - self.grip) * (1.0 - (-dt * 4.0).exp());
+        // Flinch from shockwaves: the hand is knocked back and clenches.
+        let push = wave_push(w.waves, self.target + self.kick);
+        if push != Vec2::ZERO {
+            self.kick_v += push * 1100.0;
+            self.grip = 1.0;
+        }
+        self.kick_v += (-self.kick * 55.0 - self.kick_v * 7.0) * dt;
+        self.kick += self.kick_v * dt;
     }
 
     fn emit(&self, o: &mut Out, t: f32) {
@@ -503,13 +723,13 @@ impl ArmRt {
         let l1 = self.cfg.length * 0.5;
         let l2 = l1;
         let th = self.cfg.thickness;
-        let to = self.target - s;
+        let wr = self.target + self.kick;
+        let to = wr - s;
         let d = to.length().max(1.0);
         let cos_a = ((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d)).clamp(-1.0, 1.0);
         let flip = if self.cfg.flip { -1.0 } else { 1.0 };
         let sh = to.y.atan2(to.x) + cos_a.acos() * flip;
         let e = s + dir(sh) * l1;
-        let wr = self.target;
 
         let bone = |o: &mut Out, a: Vec2, b: Vec2, r: f32, seed: f32| {
             let knob = r * 0.75;
@@ -602,6 +822,7 @@ impl PartRt {
                     p.vel += w.mouse_vel * (1.0 - d / 260.0) * dt * 3.0 * w.presence;
                 }
             }
+            p.vel += wave_push(w.waves, p.pos) * 520.0;
             p.vel = p.vel.clamp_length_max(900.0);
             p.pos += p.vel * dt;
             p.rot += (p.rotv + p.vel.x * 0.004) * dt;
@@ -734,7 +955,8 @@ impl LightRt {
 // ---------------------------------------------------------------- world ----
 
 /// Read-only frame context handed to items while the world is borrowed mutably.
-struct Ctx {
+struct Ctx<'a> {
+    waves: &'a [WaveHit],
     t: f32,
     grow_t0: f32,
     mouse: Vec2,
@@ -773,6 +995,14 @@ impl World {
                             seed: i as f32 * 0.31,
                             cfg: c,
                         }),
+                        Element::Heart(c) => Item::Heart(HeartRt {
+                            rate: c.bpm,
+                            phase: 0.0,
+                            kick: 0.0,
+                            seed: i as f32 * 0.29,
+                            cfg: c,
+                        }),
+                        Element::Eye(c) => Item::Eye(EyeRt::new(c)),
                         Element::Branches(c) => Item::Tree(Tree::new(c)),
                         Element::Ring(c) => Item::Ring(c),
                         Element::Rays(c) => Item::Rays(RaysRt::new(c)),
@@ -796,6 +1026,8 @@ impl World {
             mouse_vel: Vec2::ZERO,
             presence: 0.0,
             flash: 0.0,
+            pulse: 0.0,
+            waves: Vec::new(),
             layers,
         }
     }
@@ -830,11 +1062,23 @@ impl World {
             self.regrow();
         }
         let lightning_click = click && self.interaction.click == ClickAction::Lightning;
+        self.pulse *= (-dt * 2.5).exp();
+        for w in &mut self.waves {
+            w.age += dt;
+        }
+        self.waves.retain(|w| w.age < WAVE_LIFE);
+        if click && self.interaction.click == ClickAction::Shockwave {
+            let seed = self.t.fract() * 31.0;
+            self.waves.push(WaveRt { origin: self.mouse, age: 0.0, seed });
+            self.pulse = 1.0;
+            self.flash = self.flash.max(0.05);
+        }
         let mut strike_done = false;
         let mut flash = 0.0f32;
 
         let it = &self.interaction;
         let ctx = Ctx {
+            waves: &[],
             t: self.t,
             grow_t0: self.grow_t0,
             mouse: self.mouse,
@@ -853,14 +1097,29 @@ impl World {
             layer.off = (-self.mouse_s / 960.0 * it.parallax + drift) * layer.depth;
             // Cursor position as seen inside this (shifted) layer.
             let m = self.mouse - layer.off;
-            let lctx = Ctx { mouse: m, click_pos: m, ..ctx };
+            let hits: Vec<WaveHit> = self
+                .waves
+                .iter()
+                .map(|w| WaveHit {
+                    o: w.origin - layer.off,
+                    r0: (w.age - dt).max(0.0) * WAVE_SPEED,
+                    r1: w.age * WAVE_SPEED,
+                    k: 1.0 - w.age / WAVE_LIFE,
+                })
+                .collect();
+            let lctx = Ctx { mouse: m, click_pos: m, waves: &hits, ..ctx };
             for item in &mut layer.items {
                 match item {
                     Item::Skull(s) => s.update(&lctx, dt),
+                    Item::Heart(h) => h.update(&lctx, dt),
+                    Item::Eye(e) => e.update(&lctx, dt),
                     Item::Tree(tr) => tr.update(&lctx, m, dt),
                     Item::Arm(a) => a.update(&lctx, m, dt),
                     Item::Particles(p) => p.update(&lctx, m, dt),
-                    Item::Rays(r) => r.boost += ((self.flash * 3.0) - r.boost) * (1.0 - (-dt * 4.0).exp()),
+                    Item::Rays(r) => {
+                        let goal = self.flash * 3.0 + self.pulse * 2.5;
+                        r.boost += (goal - r.boost) * (1.0 - (-dt * 4.0).exp());
+                    }
                     Item::Lightning(l) => {
                         let here = lightning_click && !strike_done;
                         strike_done |= here;
@@ -892,6 +1151,8 @@ impl World {
             for item in &layer.items {
                 match item {
                     Item::Skull(s) => s.emit(&mut o, self.t),
+                    Item::Heart(h) => h.emit(&mut o),
+                    Item::Eye(e) => e.emit(&mut o),
                     Item::Tree(tr) => tr.emit(&mut o, self),
                     Item::Ring(r) => {
                         let ticks = r.ticks.max(1) as f32;
@@ -927,6 +1188,21 @@ impl World {
                     }
                 }
             }
+        }
+        for w in &self.waves {
+            let r = w.age * WAVE_SPEED;
+            let width = 40.0 + w.age * 60.0;
+            let fade = (1.0 - w.age / WAVE_LIFE).powf(1.5);
+            out.push(Inst {
+                center: w.origin.into(),
+                axis: [1.0, 0.0],
+                half: [r + 8.0, r + 8.0],
+                kind: KIND_WAVE,
+                seed: w.seed,
+                p0: [r, width, fade, 0.0],
+                p1: [0.0; 4],
+                style: [0.0, 0.0, 1.0, 1.0],
+            });
         }
         out.push(full(KIND_OVERLAY));
     }

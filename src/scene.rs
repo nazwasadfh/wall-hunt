@@ -69,7 +69,12 @@ pub struct Interaction {
 #[serde(rename_all = "snake_case")]
 pub enum ClickAction {
     None,
+    /// A ring spreads from the cursor: branches shake, leaves tear off and
+    /// fall, particles scatter, hands flinch, hearts beat, eyes blink.
+    Shockwave,
+    /// Lightning strikes at the cursor (needs a `lightning` element).
     Lightning,
+    /// Grow all branches again.
     Regrow,
 }
 
@@ -93,6 +98,8 @@ pub struct Layer {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Element {
     Skull(Skull),
+    Heart(Heart),
+    Eye(Eye),
     Branches(Branches),
     Ring(Ring),
     Rays(Rays),
@@ -114,6 +121,35 @@ pub struct Skull {
     pub eye_glow: f32,
     /// Slow up and down drift, in pixels.
     pub bob: f32,
+}
+
+/// Engraved anatomical heart. Beats faster while the cursor is near.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Heart {
+    pub x: f32,
+    pub y: f32,
+    /// Half height in canvas pixels.
+    pub size: f32,
+    pub rotation: f32,
+    /// Resting heart rate.
+    pub bpm: f32,
+    /// How much faster it beats with the cursor right on it, 0..3.
+    pub excitement: f32,
+}
+
+/// Engraved eye. Follows the cursor, blinks, narrows its pupil near the cursor.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Eye {
+    pub seed: u32,
+    pub x: f32,
+    pub y: f32,
+    /// Half width in canvas pixels.
+    pub size: f32,
+    pub rotation: f32,
+    /// Seconds between blinks (min, max).
+    pub blink: [f32; 2],
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -273,7 +309,7 @@ impl Default for Interaction {
             parallax: 28.0,
             repel_radius: 220.0,
             repel_strength: 0.6,
-            click: ClickAction::Lightning,
+            click: ClickAction::Shockwave,
             eye_tracking: true,
             gusts: true,
         }
@@ -283,6 +319,18 @@ impl Default for Interaction {
 impl Default for Skull {
     fn default() -> Self {
         Self { x: 0.0, y: 0.0, size: 180.0, rotation: 0.0, eye_glow: 0.6, bob: 6.0 }
+    }
+}
+
+impl Default for Heart {
+    fn default() -> Self {
+        Self { x: 0.0, y: 0.0, size: 200.0, rotation: 0.0, bpm: 52.0, excitement: 1.2 }
+    }
+}
+
+impl Default for Eye {
+    fn default() -> Self {
+        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0] }
     }
 }
 

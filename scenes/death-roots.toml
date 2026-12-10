@@ -1,5 +1,6 @@
-# Death Roots: a skull that sprouts a crown of branches, struck by lightning.
-# Move the cursor through the branches to push them aside. Click to call lightning.
+# Death Roots: an engraved heart whose vessels grow into roots and branches.
+# It beats faster as the cursor comes closer. Click to send a shockwave that
+# shakes the branches and tears leaves off; they fall and grow back.
 
 [meta]
 name = "Death Roots"
@@ -18,7 +19,7 @@ hatch_density = 1.0
 parallax = 34.0
 repel_radius = 230.0
 repel_strength = 0.7
-click = "lightning"
+click = "shockwave"
 eye_tracking = true
 gusts = true
 
@@ -69,7 +70,7 @@ size = 30.0
 speed = 30.0
 wind = 10.0
 
-# Middle: the skull and the roots growing out of it.
+# Middle: the heart, and everything that grows out of it.
 [[layer]]
 depth = 0.5
 
@@ -80,50 +81,106 @@ intensity = 0.07
 color = [0.9, 0.88, 0.84]
 pulse = 0.08
 
+# Roots under and behind the heart.
+[[layer.element]]
+type = "branches"
+seed = 4
+x = 10.0
+y = 60.0
+depth = 3
+spread = 30.0
+falloff = 0.68
+leaf_density = 2.0
+leaf_size = 42.0
+grow_delay = 1.6
+grow_time = 4.0
+sway = 1.0
+gnarl = 26.0
+roots = [
+  { angle = 170.0, length = 300.0, thickness = 26.0, offset = 140.0 },
+  { angle = 10.0,  length = 300.0, thickness = 26.0, offset = 140.0 },
+  { angle = 125.0, length = 230.0, thickness = 22.0, offset = 160.0 },
+  { angle = 62.0,  length = 230.0, thickness = 22.0, offset = 200.0 },
+]
+
+# Out of the three arteries on top of the aortic arch.
 [[layer.element]]
 type = "branches"
 seed = 7
-x = 0.0
-y = -10.0
+x = 13.0
+y = -151.0
 depth = 4
 spread = 32.0
-falloff = 0.7
+falloff = 0.74
 leaf_density = 2.2
 leaf_size = 44.0
-grow_delay = 0.6
+grow_delay = 0.4
 grow_time = 5.0
 sway = 1.4
-gnarl = 24.0
+gnarl = 22.0
 roots = [
-  { angle = -160.0, length = 300.0, thickness = 26.0, offset = 120.0 },
-  { angle = -118.0, length = 250.0, thickness = 22.0, offset = 140.0 },
-  { angle = -80.0,  length = 270.0, thickness = 22.0, offset = 150.0 },
-  { angle = -40.0,  length = 290.0, thickness = 24.0, offset = 140.0 },
-  { angle = 5.0,    length = 320.0, thickness = 24.0, offset = 140.0 },
-  { angle = 178.0,  length = 320.0, thickness = 24.0, offset = 140.0 },
-  { angle = 45.0,   length = 250.0, thickness = 18.0, offset = 150.0 },
-  { angle = 135.0,  length = 250.0, thickness = 18.0, offset = 150.0 },
+  { angle = -125.0, length = 240.0, thickness = 14.0, offset = 86.0 },
+  { angle = -90.0,  length = 270.0, thickness = 14.0, offset = 96.0 },
+  { angle = -55.0,  length = 240.0, thickness = 14.0, offset = 86.0 },
+]
+
+# Out of the vena cava and the pulmonary artery.
+[[layer.element]]
+type = "branches"
+seed = 9
+x = -104.0
+y = -182.0
+depth = 4
+spread = 30.0
+falloff = 0.74
+leaf_density = 2.2
+leaf_size = 44.0
+grow_delay = 0.8
+grow_time = 4.5
+sway = 1.4
+gnarl = 22.0
+roots = [
+  { angle = -100.0, length = 300.0, thickness = 18.0 },
 ]
 
 [[layer.element]]
-type = "skull"
+type = "branches"
+seed = 10
+x = 117.0
+y = -122.0
+depth = 4
+spread = 30.0
+falloff = 0.74
+leaf_density = 2.2
+leaf_size = 44.0
+grow_delay = 0.8
+grow_time = 4.5
+sway = 1.4
+gnarl = 22.0
+roots = [
+  { angle = -25.0, length = 300.0, thickness = 13.0 },
+]
+
+[[layer.element]]
+type = "heart"
 x = 0.0
 y = 0.0
-size = 250.0
-eye_glow = 0.55
-bob = 6.0
+size = 260.0
+bpm = 48.0
+excitement = 1.4
 
+# Ambient storm in the distance. Clicks do not trigger it.
 [[layer.element]]
 type = "lightning"
 seed = 5
-interval = [7.0, 15.0]
+interval = [9.0, 18.0]
 x = 0.0
 y = -60.0
 spread = 700.0
 thickness = 2.6
-flash = 0.3
+flash = 0.25
 
-# Near: huge out-of-focus branches crossing the corners, close falling leaves.
+# Near: huge out-of-focus branches in the corners, close falling leaves.
 [[layer]]
 depth = 1.0
 blur = 9.0

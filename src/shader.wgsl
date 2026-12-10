@@ -56,6 +56,9 @@ const KIND_BOLT: u32 = 6u;
 const KIND_BONE: u32 = 7u;
 const KIND_STREAK: u32 = 8u;
 const KIND_OVERLAY: u32 = 9u;
+const KIND_HEART: u32 = 10u;
+const KIND_EYE: u32 = 11u;
+const KIND_WAVE: u32 = 12u;
 
 const PI: f32 = 3.14159265;
 // Light comes from the upper left, slightly toward the viewer. +y is down.
@@ -396,6 +399,257 @@ fn shade_skull(in: VOut, px_world: f32) -> vec4<f32> {
     return out;
 }
 
+// ---------------------------------------------------------------- heart ----
+
+struct HeartSdf {
+    total: f32,
+    body: f32,    // ventricles
+    ra: f32,      // right atrium (viewer's left)
+    la: f32,      // left auricle
+    aorta: f32,
+    pulm: f32,    // pulmonary trunk, in front of the aorta
+    vena: f32,
+};
+
+fn sd_tube(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, ra: f32, rb: f32) -> f32 {
+    let pa = p - a;
+    let ba = b - a;
+    let h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    return length(pa - ba * h) - mix(ra, rb, h);
+}
+
+// Front view, units: about -1 (top of the vessels) .. 1 (apex), +y down.
+fn heart_sdf(q: vec2<f32>, vent: f32, atria: f32) -> HeartSdf {
+    var o: HeartSdf;
+    // Ventricles: an egg tilted so the apex points down and to the right.
+    let vc = vec2(0.04, 0.22);
+    let qv = (q - vc) / (1.0 - vent);
+    var b = rot(qv, 0.5);
+    b.x *= 1.0 + max(b.y, 0.0) * 0.75;
+    o.body = sd_ellipse(b - vec2(0.0, 0.02), vec2(0.5, 0.56)) * (1.0 - vent);
+
+    let sa = 1.0 - atria;
+    o.ra = sd_ellipse((q - vec2(-0.42, -0.12)) / sa, vec2(0.22, 0.27)) * sa;
+    o.la = sd_ellipse(rot(q - vec2(0.43, -0.2), -0.5) / sa, vec2(0.16, 0.09)) * sa;
+
+    // Aorta: ascending part, arch, descending part, three branches on top.
+    let ac = vec2(0.05, -0.58);
+    var ao = sd_tube(q, vec2(-0.08, -0.12), vec2(-0.12, -0.58), 0.105, 0.1);
+    ao = min(ao, max(abs(length(q - ac) - 0.17) - 0.1, q.y - ac.y));
+    ao = min(ao, sd_tube(q, vec2(0.22, -0.58), vec2(0.30, -0.2), 0.095, 0.09));
+    for (var i = 0; i < 3; i++) {
+        let a = radians(235.0 + f32(i) * 35.0);
+        let d = vec2(cos(a), sin(a));
+        ao = min(ao, sd_tube(q, ac + d * 0.15, ac + d * (0.33 + 0.04 * f32(i % 2)), 0.05, 0.04));
+    }
+    o.aorta = ao;
+    o.pulm = sd_tube(q, vec2(0.12, -0.05), vec2(0.33, -0.42), 0.1, 0.075);
+    o.pulm = min(o.pulm, sd_tube(q, vec2(0.33, -0.42), vec2(0.45, -0.47), 0.065, 0.05));
+    o.vena = sd_tube(q, vec2(-0.42, -0.25), vec2(-0.40, -0.7), 0.075, 0.07);
+
+    var t = smin(o.body, o.ra, 0.06);
+    t = smin(t, o.la, 0.04);
+    t = smin(t, o.aorta, 0.05);
+    t = smin(t, o.pulm, 0.04);
+    t = smin(t, o.vena, 0.04);
+    o.total = t;
+    return o;
+}
+
+fn dome(d: f32, r: f32) -> f32 {
+    let x = clamp(-d / r, 0.0, 1.0);
+    return sqrt(x * (2.0 - x));
+}
+
+fn heart_height(q: vec2<f32>, vent: f32, atria: f32) -> f32 {
+    let s = heart_sdf(q, vent, atria);
+    // Front parts sit on top of the ones behind them.
+    var h = dome(s.body, 0.5);
+    h = max(h, dome(s.ra, 0.22) * 0.8);
+    h = max(h, dome(s.la, 0.1) * 0.6);
+    h = max(h, dome(s.aorta, 0.1) * 0.7);
+    h = max(h, dome(s.vena, 0.07) * 0.6);
+    h = max(h, dome(s.pulm, 0.1) * 0.9 + 0.15 * step(s.pulm, 0.0));
+    return h;
+}
+
+fn shade_heart(in: VOut, px_world: f32) -> vec4<f32> {
+    let size = in.p0.x;
+    let q = in.local / size;
+    let px = px_world / size;
+    let vent = in.p0.y;
+    let atria = in.p0.z;
+    let s = heart_sdf(q, vent, atria);
+    let soft = max(px, in.style.x / size);
+    let cov = coverage(s.total, soft);
+    if (cov <= 0.001) { discard; }
+
+    let e = 0.01;
+    let h = heart_height(q, vent, atria);
+    let gx = heart_height(q + vec2(e, 0.0), vent, atria) - heart_height(q - vec2(e, 0.0), vent, atria);
+    let gy = heart_height(q + vec2(0.0, e), vent, atria) - heart_height(q - vec2(0.0, e), vent, atria);
+    let n = normalize(vec3(-gx, -gy, 2.0 * e * 1.4));
+    var light = clamp(dot(n, normalize(LIGHT)) * 1.05 + 0.05, 0.0, 1.0);
+
+    let wob = (vnoise(q * 12.0 + in.seed) - 0.5) * 0.012;
+    let c1 = (q.y + q.x * 0.3 - h * 0.25 + wob) * size;
+    let c2 = (q.x - q.y * 0.6 + h * 0.2) * size;
+    var ink = hatch(light, c1, c2);
+
+    // Outlines, front to back: a part's edge shows only where nothing in front covers it.
+    let w = 0.011;
+    let line = (smoothstep(w + px, w - px, abs(s.pulm)));
+    ink = max(ink, line);
+    ink = max(ink, smoothstep(w + px, w - px, abs(s.body)) * step(0.0, s.pulm));
+    let front = min(s.body, s.pulm);
+    ink = max(ink, smoothstep(w + px, w - px, abs(s.ra)) * step(0.0, front));
+    ink = max(ink, smoothstep(w + px, w - px, abs(s.aorta)) * step(0.0, front));
+    ink = max(ink, smoothstep(w + px, w - px, abs(s.la)) * step(0.0, min(front, s.aorta)));
+    ink = max(ink, smoothstep(w + px, w - px, abs(s.vena)) * step(0.0, min(front, s.ra)));
+
+    // Coronary vessels: a groove down the front plus branching veins.
+    let inb = step(s.body, -0.02) * step(0.0, s.pulm);
+    let gv = q - vec2(0.02 + 0.06 * sin(q.y * 7.0 + in.seed), 0.0);
+    let groove = sd_tube(gv, vec2(0.08, -0.08), vec2(0.34, 0.74), 0.0, 0.0);
+    ink = max(ink, smoothstep(0.016 + px, 0.016 - px, groove) * inb);
+    let vein = abs(fbm(q * 4.5 + in.seed * 2.0) - 0.5);
+    ink = max(ink, smoothstep(0.006 + px, 0.006 - px, vein) * inb * smoothstep(0.35, 0.05, groove));
+    // Rings on the vessels, like cartilage bands.
+    let ring_zone = step(s.aorta, 0.0) * step(0.0, front) * step(q.y, -0.62);
+    ink = max(ink, lines(q.y * 30.0, 0.12) * ring_zone * 0.8);
+
+    let ow = 0.01;
+    ink = max(ink, smoothstep(-ow - px, -ow + px, s.total));
+    return finish(light, ink, cov, in.style);
+}
+
+// ------------------------------------------------------------------ eye ----
+
+// Almond between two circular arcs through the corners (+-1, 0).
+// `up` and `lo` are the heights of the upper and lower lid arcs.
+fn sd_almond(q: vec2<f32>, up: f32, lo: f32) -> f32 {
+    let ku = (1.0 - up * up) / (2.0 * up);
+    let kl = (1.0 - lo * lo) / (2.0 * lo);
+    let du = length(q - vec2(0.0, ku)) - (ku + up);
+    let dl = length(q - vec2(0.0, -kl)) - (kl + lo);
+    return max(du, dl);
+}
+
+fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
+    let size = in.p0.x;
+    let q = in.local / size;
+    let px = px_world / size;
+    let open = clamp(in.p0.y, 0.0, 1.0);
+    let look = in.p0.zw;
+    let pupil = in.p1.x;
+
+    // Lid skin around the opening, and lashes above it.
+    let outer = sd_almond(q / 1.16, 0.62, 0.44) * 1.16;
+    let lash_zone = sd_almond(q / 1.22, 0.78, 0.2) * 1.22;
+    let lash_t = q.x * 15.0 + outer * outer * 40.0 * sign(q.x) + outer * 3.0 * q.x;
+    let lash_len = 0.16 * (1.0 - q.x * q.x) * (0.6 + 0.4 * hash21(vec2(floor(lash_t), in.seed)));
+    let lash_k = clamp(outer / max(lash_len, 1e-3), 0.0, 1.0);
+    let lash_w = 0.14 * (1.0 - lash_k);
+    let lash_aa = px * 15.0;
+    let lash = smoothstep(lash_w + lash_aa, lash_w - lash_aa, abs(fract(lash_t) - 0.5)) * step(0.0, outer)
+             * step(outer, lash_len) * step(q.y, 0.0) * step(lash_zone, 0.0);
+
+    let soft = max(px, in.style.x / size);
+    let cov_skin = coverage(outer, soft);
+    if (cov_skin <= 0.001 && lash <= 0.001) { discard; }
+
+    // Opening shrinks toward a line just below center when the lids close.
+    let oy = max(open, 0.025);
+    let qo = vec2(q.x, (q.y - 0.07 * (1.0 - open)) / oy);
+    let d_open = sd_almond(qo, 0.46, 0.33) * oy;
+    let in_open = coverage(d_open, px);
+
+    // --- skin: contour engraving that follows the lid shape.
+    let skin_light = clamp(0.75 - smoothstep(0.0, 0.12, -outer) * 0.0 - smoothstep(0.16, 0.0, d_open) * 0.45
+        + (0.5 - q.y) * 0.15, 0.0, 1.0);
+    var skin_ink = hatch(skin_light, d_open * size * 0.8, (q.x + q.y) * size);
+    let crease = sd_almond(q / 1.04, 0.62, 0.9) * 1.04;
+    skin_ink = max(skin_ink, smoothstep(0.012 + px, 0.012 - px, abs(crease + 0.07)) * step(q.y, -0.05) * step(abs(q.x), 0.85));
+
+    // --- eyeball.
+    let ball = q / vec2(1.0, 0.95);
+    let z = sqrt(max(1.0 - dot(ball, ball) * 0.85, 0.0));
+    var ball_light = clamp(dot(normalize(vec3(ball * 0.9, z)), normalize(LIGHT)) * 0.9 + 0.35, 0.0, 1.0);
+    // The upper lid shades the top of the eyeball.
+    ball_light *= mix(0.35, 1.0, smoothstep(0.0, 0.22, -d_open + max(q.y, 0.0) * 0.6));
+    var ball_ink = hatch(ball_light, (q.y - z * 0.2) * size, (q.x - q.y) * size);
+    var ball_paper = ball_light;
+
+    let ic = vec2(look.x * 0.45, look.y * 0.16);
+    let ir = 0.36;
+    let iq = q - ic;
+    let ri = length(iq) / ir;
+    if (ri < 1.06) {
+        let a = atan2(iq.y, iq.x);
+        let fib = fbm(vec2(a * 9.0, ri * 2.5) + in.seed);
+        var iris_light = 0.3 + 0.35 * fib + 0.2 * smoothstep(0.55, 0.4, abs(ri - 0.62));
+        iris_light *= mix(1.0, 0.45, smoothstep(0.8, 0.98, ri));
+        iris_light *= mix(0.5, 1.0, smoothstep(-0.05, 0.25, -d_open + max(q.y, 0.0)));
+        g_aa = px / ir * 40.0 * 1.5 / (2.0 * PI);
+        let radial = lines(a / (2.0 * PI) * 110.0 + fib * 1.5, 0.75 - iris_light * 0.7);
+        var iris_ink = max(radial, smoothstep(0.93, 0.99, ri));
+        // Collarette: a wavy ring around the pupil.
+        let col_r = mix(0.32, 0.72, pupil) + 0.12 + 0.03 * sin(a * 14.0 + in.seed * 5.0);
+        iris_ink = max(iris_ink, smoothstep(0.03, 0.0, abs(ri - col_r)) * 0.8);
+        let pr = mix(0.18, 0.6, pupil);
+        iris_ink = max(iris_ink, smoothstep(pr + 0.02, pr - 0.02, ri));
+        let m = smoothstep(1.0 + px / ir, 1.0 - px / ir, ri);
+        ball_ink = mix(ball_ink, iris_ink, m);
+        ball_paper = mix(ball_paper, iris_light, m);
+        // Reflections of the lantern.
+        let hl = length(q - ic - vec2(-0.1, -0.1)) - 0.055;
+        let hl2 = length(q - ic - vec2(0.07, 0.08)) - 0.022;
+        let hlc = coverage(min(hl, hl2), px);
+        ball_ink = mix(ball_ink, 0.0, hlc);
+        ball_paper = mix(ball_paper, 1.15, hlc);
+    }
+
+    // Lid margin: dark line along the opening, heavier on the upper lid.
+    let margin_w = select(0.012, 0.026, q.y < 0.0) * oy + 0.004;
+    var ink = mix(skin_ink, ball_ink, in_open);
+    var tone = mix(skin_light, ball_paper, in_open);
+    ink = max(ink, smoothstep(margin_w + px, margin_w - px, abs(d_open)));
+    ink = max(ink, smoothstep(-0.01 - px, -0.01 + px, outer));
+
+    var out = finish(tone, ink, cov_skin, in.style);
+    // Lashes are light strokes against the dark background.
+    let lash_col = mix(u.paper.rgb, u.bg.rgb, in.style.y) * 0.9;
+    let la = lash * (1.0 - cov_skin) * in.style.z;
+    out = vec4(out.rgb + lash_col * la, out.a + la);
+    return out;
+}
+
+// ---------------------------------------------------------------- wave ----
+
+fn shade_wave(in: VOut, px: f32) -> vec4<f32> {
+    let radius = in.p0.x;
+    let width = in.p0.y;
+    let fade = in.p0.z;
+    let r = length(in.local);
+    let behind = radius - r;
+    if (behind < -px * 2.0 || behind > width) { discard; }
+    let a = atan2(in.local.y, in.local.x);
+    let n = max(floor(radius * 0.3), 48.0);
+    let idx = (a / (2.0 * PI) + 0.5) * n;
+    let cell = floor(idx);
+    let len = width * (0.15 + 0.85 * pow(hash21(vec2(cell, in.seed)), 2.0));
+    let k = clamp(behind / len, 0.0, 1.0);
+    // Thin engraved strokes trailing the front, tapering as they fall behind.
+    let sw = 0.12 * (1.0 - k) + 0.02;
+    let saa = px * n / (2.0 * PI * max(r, 1.0));
+    let stroke = smoothstep(sw + saa, sw - saa, abs(fract(idx) - 0.5)) * step(behind, len) * (1.0 - k);
+    let front = smoothstep(px * 1.5, 0.0, abs(behind)) + smoothstep(px * 1.2, 0.0, abs(behind - 6.0)) * 0.5;
+    let v = max(stroke * 0.9, front) * fade;
+    if (v <= 0.002) { discard; }
+    let col = u.paper.rgb;
+    return vec4(col * v, v * 0.8);
+}
+
 fn shade_bone(in: VOut, px: f32) -> vec4<f32> {
     let h = in.p0.x * 0.5;
     let r = in.p0.y;
@@ -515,6 +769,9 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
         case KIND_BONE: { return shade_bone(in, px); }
         case KIND_STREAK: { return shade_streak(in, px); }
         case KIND_OVERLAY: { return shade_overlay(in); }
+        case KIND_HEART: { return shade_heart(in, px); }
+        case KIND_EYE: { return shade_eye(in, px); }
+        case KIND_WAVE: { return shade_wave(in, px); }
         default: { discard; }
     }
 }

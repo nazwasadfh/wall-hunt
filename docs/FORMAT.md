@@ -46,8 +46,8 @@ schema is the `Scene` struct in [`src/scene.rs`](../src/scene.rs). Missing
 fields take their defaults, so files written by older tools keep working
 when fields are added.
 
-Elements are maps with a `type` field (`skull`, `branches`, `ring`, `rays`,
-`arm`, `particles`, `lightning`, `glow`) plus that element's fields.
+Elements are maps with a `type` field (`heart`, `eye`, `skull`, `branches`,
+`ring`, `rays`, `arm`, `particles`, `lightning`, `glow`) plus that element's fields.
 
 ### Reserved tags
 

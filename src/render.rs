@@ -13,6 +13,9 @@ pub const KIND_BOLT: u32 = 6;
 pub const KIND_BONE: u32 = 7;
 pub const KIND_STREAK: u32 = 8;
 pub const KIND_OVERLAY: u32 = 9;
+pub const KIND_HEART: u32 = 10;
+pub const KIND_EYE: u32 = 11;
+pub const KIND_WAVE: u32 = 12;
 
 /// One drawn primitive. Field meaning of `p0`/`p1` depends on `kind`, see shader.wgsl.
 #[repr(C)]
