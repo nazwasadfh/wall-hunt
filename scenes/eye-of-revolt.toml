@@ -9,10 +9,10 @@ fps = 60
 
 [style]
 # Slightly violet, so Material You colours taken from the wallpaper are too.
-background = [0.016, 0.011, 0.026]
+background = [0.009, 0.006, 0.016]
 paper = [0.84, 0.80, 0.92]
 ink = [0.016, 0.011, 0.026]
-vignette = 0.7
+vignette = 0.85
 grain = 0.06
 hatch_density = 1.0
 
@@ -29,7 +29,7 @@ wave_force = 1.0
 [[layer]]
 depth = 0.15
 blur = 5.0
-fog = 0.62
+fog = 0.76
 
 [[layer.element]]
 type = "branches"
@@ -91,7 +91,7 @@ depth = 0.5
 [[layer.element]]
 type = "glow"
 radius = 520.0
-intensity = 0.07
+intensity = 0.045
 color = [0.9, 0.88, 0.84]
 pulse = 0.08
 
@@ -392,7 +392,7 @@ flash = 0.25
 [[layer]]
 depth = 1.0
 blur = 9.0
-fog = 0.35
+fog = 0.45
 
 [[layer.element]]
 type = "branches"
