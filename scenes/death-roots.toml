@@ -82,7 +82,7 @@ intensity = 0.07
 color = [0.9, 0.88, 0.84]
 pulse = 0.08
 
-# Roots growing out from behind the eye.
+# A few roots growing out from behind the eye.
 [[layer.element]]
 type = "branches"
 seed = 4
@@ -98,15 +98,119 @@ grow_time = 5.0
 sway = 1.3
 gnarl = 24.0
 roots = [
-  { angle = -165.0, length = 300.0, thickness = 24.0, offset = 230.0 },
-  { angle = -125.0, length = 260.0, thickness = 20.0, offset = 170.0 },
-  { angle = -90.0,  length = 280.0, thickness = 20.0, offset = 150.0 },
-  { angle = -55.0,  length = 260.0, thickness = 20.0, offset = 170.0 },
-  { angle = -15.0,  length = 300.0, thickness = 24.0, offset = 230.0 },
-  { angle = 15.0,   length = 280.0, thickness = 22.0, offset = 230.0 },
-  { angle = 165.0,  length = 280.0, thickness = 22.0, offset = 230.0 },
-  { angle = 120.0,  length = 240.0, thickness = 20.0, offset = 150.0 },
-  { angle = 60.0,   length = 240.0, thickness = 20.0, offset = 150.0 },
+  { angle = -150.0, length = 260.0, thickness = 20.0, offset = 200.0 },
+  { angle = -40.0,  length = 260.0, thickness = 20.0, offset = 190.0 },
+  { angle = 20.0,   length = 240.0, thickness = 18.0, offset = 230.0 },
+  { angle = 130.0,  length = 220.0, thickness = 18.0, offset = 150.0 },
+]
+
+# Independent trees around the eye, growing in from the frame edges.
+[[layer.element]]
+type = "branches"
+seed = 41
+x = -720.0
+y = 600.0
+depth = 4
+spread = 30.0
+falloff = 0.72
+leaf_density = 2.0
+leaf_size = 42.0
+grow_delay = 1.2
+grow_time = 4.0
+sway = 1.2
+gnarl = 22.0
+roots = [
+  { angle = -75.0, length = 340.0, thickness = 26.0 },
+]
+
+[[layer.element]]
+type = "branches"
+seed = 42
+x = 760.0
+y = 600.0
+depth = 4
+spread = 30.0
+falloff = 0.72
+leaf_density = 2.0
+leaf_size = 42.0
+grow_delay = 1.6
+grow_time = 4.0
+sway = 1.2
+gnarl = 22.0
+roots = [
+  { angle = -110.0, length = 320.0, thickness = 24.0 },
+]
+
+[[layer.element]]
+type = "branches"
+seed = 43
+x = -1060.0
+y = -80.0
+depth = 4
+spread = 30.0
+falloff = 0.7
+leaf_density = 2.0
+leaf_size = 40.0
+grow_delay = 0.9
+grow_time = 4.0
+sway = 1.4
+gnarl = 24.0
+roots = [
+  { angle = -20.0, length = 300.0, thickness = 20.0 },
+]
+
+[[layer.element]]
+type = "branches"
+seed = 44
+x = 1060.0
+y = 120.0
+depth = 4
+spread = 30.0
+falloff = 0.7
+leaf_density = 2.0
+leaf_size = 40.0
+grow_delay = 1.1
+grow_time = 4.0
+sway = 1.4
+gnarl = 24.0
+roots = [
+  { angle = -165.0, length = 300.0, thickness = 20.0 },
+]
+
+[[layer.element]]
+type = "branches"
+seed = 45
+x = -260.0
+y = -600.0
+depth = 3
+spread = 34.0
+falloff = 0.7
+leaf_density = 2.2
+leaf_size = 38.0
+grow_delay = 2.0
+grow_time = 3.5
+sway = 1.6
+gnarl = 26.0
+roots = [
+  { angle = 80.0, length = 220.0, thickness = 16.0 },
+]
+
+[[layer.element]]
+type = "branches"
+seed = 46
+x = 420.0
+y = -600.0
+depth = 3
+spread = 34.0
+falloff = 0.7
+leaf_density = 2.2
+leaf_size = 38.0
+grow_delay = 2.3
+grow_time = 3.5
+sway = 1.6
+gnarl = 26.0
+roots = [
+  { angle = 105.0, length = 200.0, thickness = 15.0 },
 ]
 
 [[layer.element]]

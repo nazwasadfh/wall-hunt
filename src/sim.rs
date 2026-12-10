@@ -539,7 +539,7 @@ impl Tree {
             let push = wave_push(w.waves, s.end);
             if push != Vec2::ZERO {
                 let perp = dir(s.angle).perp();
-                s.bend_v += perp.dot(push).signum() * push.length() * 7.0 / (1.0 + s.r0 * 0.05);
+                s.bend_v += perp.dot(push).signum() * push.length() * 1.4 / (1.0 + s.r0 * 0.05);
             }
             spring(&mut s.bend, &mut s.bend_v, target, 40.0, 7.0, dt);
         }
@@ -572,7 +572,7 @@ impl Tree {
                     });
                     l.gone_until = w.t + self.rng.range(4.0, 9.0);
                 } else {
-                    l.bend_v += dir(s.angle + l.rel).perp().dot(push).signum() * k * 14.0;
+                    l.bend_v += dir(s.angle + l.rel).perp().dot(push).signum() * k * 3.5;
                 }
             }
             spring(&mut l.bend, &mut l.bend_v, target, 60.0, 6.0, dt);
