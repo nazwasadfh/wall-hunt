@@ -1,0 +1,151 @@
+# Bone Halo: a crowned skull inside a turning ring of ticks, with light
+# streaking outward. Two skeletal arms reach for the cursor. Click for lightning.
+
+[meta]
+name = "Bone Halo"
+author = "wall-hunt"
+fps = 60
+
+[style]
+background = [0.008, 0.008, 0.010]
+paper = [0.80, 0.79, 0.76]
+ink = [0.010, 0.010, 0.012]
+vignette = 0.8
+grain = 0.07
+hatch_density = 1.1
+
+[interaction]
+parallax = 26.0
+repel_radius = 180.0
+repel_strength = 0.5
+click = "lightning"
+eye_tracking = true
+gusts = true
+
+[[layer]]
+depth = 0.1
+blur = 2.0
+fog = 0.5
+
+[[layer.element]]
+type = "rays"
+seed = 4
+count = 140
+inner = 260.0
+outer = 1150.0
+speed = 0.22
+opacity = 0.55
+
+[[layer.element]]
+type = "ring"
+radius = 470.0
+ticks = 180
+tick_length = 14.0
+speed = -3.0
+arcs = 0
+opacity = 0.35
+
+[[layer]]
+depth = 0.35
+
+[[layer.element]]
+type = "glow"
+radius = 460.0
+intensity = 0.09
+pulse = 0.12
+
+[[layer.element]]
+type = "ring"
+radius = 360.0
+ticks = 96
+tick_length = 20.0
+speed = 6.0
+arcs = 3
+opacity = 0.85
+
+[[layer.element]]
+type = "lightning"
+seed = 8
+interval = [10.0, 20.0]
+x = 0.0
+y = -200.0
+spread = 600.0
+thickness = 2.2
+flash = 0.25
+
+[[layer]]
+depth = 0.55
+
+[[layer.element]]
+type = "arm"
+x = -980.0
+y = 640.0
+angle = -38.0
+length = 760.0
+thickness = 42.0
+reach = 0.85
+flip = false
+
+[[layer.element]]
+type = "arm"
+x = 980.0
+y = 640.0
+angle = -142.0
+length = 760.0
+thickness = 42.0
+reach = 0.85
+flip = true
+
+# A crown of short thorny branches behind the skull.
+[[layer.element]]
+type = "branches"
+seed = 31
+x = 0.0
+y = -120.0
+depth = 3
+spread = 40.0
+falloff = 0.62
+leaf_density = 1.4
+leaf_size = 26.0
+grow_delay = 0.4
+grow_time = 3.5
+sway = 1.0
+gnarl = 30.0
+roots = [
+  { angle = -150.0, length = 170.0, thickness = 12.0, offset = 120.0 },
+  { angle = -120.0, length = 150.0, thickness = 11.0, offset = 130.0 },
+  { angle = -90.0,  length = 190.0, thickness = 13.0, offset = 130.0 },
+  { angle = -60.0,  length = 150.0, thickness = 11.0, offset = 130.0 },
+  { angle = -30.0,  length = 170.0, thickness = 12.0, offset = 120.0 },
+]
+
+[[layer.element]]
+type = "skull"
+x = 0.0
+y = 10.0
+size = 230.0
+eye_glow = 0.75
+bob = 5.0
+
+[[layer]]
+depth = 1.0
+blur = 3.0
+fog = 0.2
+
+[[layer.element]]
+type = "particles"
+seed = 2
+kind = "ash"
+count = 60
+size = 7.0
+speed = -18.0
+wind = 6.0
+
+[[layer.element]]
+type = "particles"
+seed = 5
+kind = "leaves"
+count = 8
+size = 26.0
+speed = 45.0
+wind = -14.0

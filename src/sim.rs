@@ -1,0 +1,950 @@
+//! Runtime: expands a `Scene` into animated objects, reacts to the cursor and
+//! turns everything into a list of GPU primitives each frame.
+
+use std::f32::consts::{PI, TAU};
+
+use glam::{vec2, Vec2};
+
+use crate::render::*;
+use crate::scene::*;
+
+/// Cursor state in canvas coordinates.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Input {
+    pub mouse: Vec2,
+    pub inside: bool,
+    pub click: bool,
+}
+
+pub struct World {
+    style: Style,
+    interaction: Interaction,
+    fps: u32,
+    t: f32,
+    grow_t0: f32,
+    mouse: Vec2,
+    mouse_s: Vec2,
+    mouse_vel: Vec2,
+    presence: f32,
+    flash: f32,
+    layers: Vec<LayerRt>,
+}
+
+struct LayerRt {
+    depth: f32,
+    blur: f32,
+    fog: f32,
+    off: Vec2,
+    items: Vec<Item>,
+}
+
+enum Item {
+    Skull(SkullRt),
+    Tree(Tree),
+    Ring(Ring),
+    Rays(RaysRt),
+    Arm(ArmRt),
+    Particles(PartRt),
+    Lightning(LightRt),
+    Glow(Glow),
+}
+
+// ------------------------------------------------------------------ rng ----
+
+#[derive(Clone)]
+struct Rng(u64);
+
+impl Rng {
+    fn new(seed: u32) -> Self {
+        Rng((seed as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xD1B5_4A32_D192_ED03)
+    }
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn f(&mut self) -> f32 {
+        (self.next() >> 40) as f32 / (1u64 << 24) as f32
+    }
+    fn range(&mut self, a: f32, b: f32) -> f32 {
+        a + (b - a) * self.f()
+    }
+    fn sym(&mut self, a: f32) -> f32 {
+        self.range(-a, a)
+    }
+}
+
+fn dir(a: f32) -> Vec2 {
+    vec2(a.cos(), a.sin())
+}
+
+fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Critically damped-ish spring step.
+fn spring(x: &mut f32, v: &mut f32, target: f32, k: f32, damp: f32, dt: f32) {
+    *v += ((target - *x) * k - *v * damp) * dt;
+    *x += *v * dt;
+}
+
+/// Collects instances for one layer: applies parallax offset and layer style.
+struct Out<'a> {
+    v: &'a mut Vec<Inst>,
+    off: Vec2,
+    blur: f32,
+    fog: f32,
+}
+
+impl Out<'_> {
+    #[allow(clippy::too_many_arguments)]
+    fn push(&mut self, kind: u32, center: Vec2, axis: Vec2, half: Vec2, seed: f32, p0: [f32; 4], p1: [f32; 4], opacity: f32) {
+        let c = center + self.off;
+        self.v.push(Inst {
+            center: c.into(),
+            axis: axis.into(),
+            half: half.into(),
+            kind,
+            seed,
+            p0,
+            p1,
+            style: [self.blur, self.fog, opacity, 1.0],
+        });
+    }
+
+    /// A segment-shaped primitive from `a` to `b`.
+    #[allow(clippy::too_many_arguments)]
+    fn seg(&mut self, kind: u32, a: Vec2, b: Vec2, pad: Vec2, seed: f32, p0: [f32; 4], p1: [f32; 4], opacity: f32) {
+        let d = b - a;
+        let len = d.length();
+        if len < 0.25 {
+            return;
+        }
+        let axis = d / len;
+        let half = vec2(len * 0.5, 0.0) + pad + Vec2::splat(self.blur + 2.0);
+        self.push(kind, (a + b) * 0.5, axis, half, seed, p0, p1, opacity);
+    }
+}
+
+// ---------------------------------------------------------------- skull ----
+
+struct SkullRt {
+    cfg: Skull,
+    look: Vec2,
+    glow: f32,
+    jaw: f32,
+    jaw_v: f32,
+    tilt: f32,
+    seed: f32,
+}
+
+impl SkullRt {
+    fn center(&self, t: f32) -> Vec2 {
+        vec2(self.cfg.x, self.cfg.y + self.cfg.bob * (t * 0.45).sin())
+    }
+
+    fn update(&mut self, w: &Ctx, dt: f32) {
+        let c = self.center(w.t);
+        let to = w.mouse - c;
+        let near = w.presence * smoothstep(self.cfg.size * 4.0, self.cfg.size * 0.8, to.length());
+        let goal = if w.eye_tracking && w.presence > 0.0 {
+            (to / (self.cfg.size * 2.0)).clamp_length_max(1.0) * w.presence
+        } else {
+            vec2((w.t * 0.3).sin() * 0.5, 0.0)
+        };
+        let k = 1.0 - (-dt * 6.0).exp();
+        self.look += (goal - self.look) * k;
+        self.glow += ((self.cfg.eye_glow * (1.0 + near * 0.9)) - self.glow) * k;
+        let tilt_goal = self.cfg.rotation.to_radians() + (to.x / 4000.0).clamp(-0.06, 0.06) * w.presence;
+        self.tilt += (tilt_goal - self.tilt) * (1.0 - (-dt * 2.0).exp());
+        if w.click && (w.click_pos - c).length() < self.cfg.size * 3.0 {
+            self.jaw_v += 2.5;
+        }
+        let rest = 0.015 + 0.01 * (w.t * 0.9).sin().max(0.0);
+        spring(&mut self.jaw, &mut self.jaw_v, rest, 120.0, 6.0, dt);
+        self.jaw = self.jaw.clamp(0.0, 0.16);
+    }
+
+    fn emit(&self, o: &mut Out, t: f32) {
+        let s = self.cfg.size;
+        o.push(
+            KIND_SKULL,
+            self.center(t),
+            dir(self.tilt),
+            vec2(s * 0.82, s * (0.95 + self.jaw)) + Vec2::splat(o.blur + 2.0),
+            self.seed,
+            [s, self.glow, self.look.x, self.look.y],
+            [self.jaw, 0.0, 0.0, 0.0],
+            1.0,
+        );
+    }
+}
+
+// ----------------------------------------------------------------- tree ----
+
+struct Seg {
+    parent: Option<usize>,
+    root_angle: f32,
+    root_off: f32,
+    rel: f32,
+    len: f32,
+    r0: f32,
+    r1: f32,
+    birth: f32,
+    dur: f32,
+    level: u32,
+    phase: f32,
+    bend: f32,
+    bend_v: f32,
+    start: Vec2,
+    end: Vec2,
+    angle: f32,
+    vis: f32,
+}
+
+struct Leaf {
+    seg: usize,
+    t: f32,
+    rel: f32,
+    size: f32,
+    curl: f32,
+    side: f32,
+    seed: f32,
+    bend: f32,
+    bend_v: f32,
+}
+
+struct Tree {
+    cfg: Branches,
+    segs: Vec<Seg>,
+    leaves: Vec<Leaf>,
+}
+
+struct TreeGen<'a> {
+    cfg: &'a Branches,
+    root_off: f32,
+    rng: Rng,
+    segs: Vec<Seg>,
+    leaves: Vec<Leaf>,
+}
+
+impl TreeGen<'_> {
+    #[allow(clippy::too_many_arguments)]
+    fn limb(&mut self, parent: Option<usize>, root_angle: f32, rel: f32, length: f32, thick: f32, level: u32, path: f32) {
+        let cfg = self.cfg;
+        let n = ((length / 110.0) as usize).clamp(2, 6);
+        let seg_len = length / n as f32;
+        let gnarl = cfg.gnarl.to_radians();
+        let mut prev = parent;
+        let tip = thick * 0.62;
+        for i in 0..n {
+            let a = i as f32 / n as f32;
+            let b = (i + 1) as f32 / n as f32;
+            let r0 = thick + (tip - thick) * a;
+            let r1 = thick + (tip - thick) * b;
+            let rel_i = if i == 0 { rel } else { self.rng.sym(gnarl) };
+            let birth = path + seg_len * i as f32;
+            let idx = self.segs.len();
+            self.segs.push(Seg {
+                parent: prev,
+                root_angle,
+                root_off: self.root_off,
+                rel: rel_i,
+                len: seg_len * self.rng.range(0.85, 1.15),
+                r0,
+                r1,
+                birth,
+                dur: seg_len,
+                level,
+                phase: self.rng.range(0.0, TAU),
+                bend: 0.0,
+                bend_v: 0.0,
+                start: Vec2::ZERO,
+                end: Vec2::ZERO,
+                angle: 0.0,
+                vis: 0.0,
+            });
+
+            let leafy = level + 1 >= cfg.depth || thick < 7.0;
+            if leafy && cfg.leaf_density > 0.0 {
+                let mut count = cfg.leaf_density;
+                while count > 0.0 {
+                    if count < 1.0 && self.rng.f() > count {
+                        break;
+                    }
+                    count -= 1.0;
+                    let side = if self.rng.f() < 0.5 { -1.0 } else { 1.0 };
+                    self.leaves.push(Leaf {
+                        seg: idx,
+                        t: self.rng.range(0.15, 1.0),
+                        rel: side * self.rng.range(25.0, 70.0).to_radians(),
+                        size: cfg.leaf_size * self.rng.range(0.65, 1.25),
+                        curl: self.rng.sym(0.9),
+                        side: if self.rng.f() < 0.5 { -1.0 } else { 1.0 },
+                        seed: self.rng.f(),
+                        bend: 0.0,
+                        bend_v: 0.0,
+                    });
+                }
+            }
+
+            // A side twig in the middle of the limb.
+            if level < cfg.depth && i + 1 < n && i > 0 && self.rng.f() < 0.35 && length > 60.0 {
+                let side = if self.rng.f() < 0.5 { -1.0 } else { 1.0 };
+                let ang = side * cfg.spread.to_radians() * self.rng.range(0.9, 1.6);
+                let len = length * cfg.falloff * self.rng.range(0.4, 0.7);
+                self.limb(Some(idx), root_angle, ang, len, r1 * 0.55, level + 1, birth + seg_len);
+            }
+            prev = Some(idx);
+        }
+        // Fork at the tip.
+        if level < cfg.depth && length * cfg.falloff > 25.0 && tip > 1.2 {
+            let spread = cfg.spread.to_radians();
+            let forks = if self.rng.f() < 0.25 { 3 } else { 2 };
+            for k in 0..forks {
+                let base = if forks == 2 { [-0.5, 0.5][k] } else { [-1.0, 0.0, 1.0][k] };
+                let ang = base * spread * 1.4 + self.rng.sym(spread * 0.35);
+                let len = length * cfg.falloff * self.rng.range(0.75, 1.05);
+                let th = tip * self.rng.range(0.75, 0.95);
+                self.limb(prev, root_angle, ang, len, th, level + 1, path + length);
+            }
+        }
+    }
+}
+
+impl Tree {
+    fn new(cfg: Branches) -> Self {
+        let mut g = TreeGen { cfg: &cfg, root_off: 0.0, rng: Rng::new(cfg.seed), segs: Vec::new(), leaves: Vec::new() };
+        for root in &cfg.roots {
+            let a = root.angle.to_radians();
+            g.root_off = root.offset;
+            g.limb(None, a, 0.0, root.length, root.thickness, 0, 0.0);
+        }
+        let (mut segs, leaves) = (g.segs, g.leaves);
+        // Convert path lengths into seconds so growth speed is constant.
+        let max_path = segs.iter().map(|s| s.birth + s.dur).fold(1.0f32, f32::max);
+        for s in &mut segs {
+            s.birth = cfg.grow_delay + s.birth / max_path * cfg.grow_time;
+            s.dur = (s.dur / max_path * cfg.grow_time).max(1e-3);
+        }
+        Tree { cfg, segs, leaves }
+    }
+
+    fn update(&mut self, w: &Ctx, m: Vec2, dt: f32) {
+        let tg = w.t - w.grow_t0;
+        let origin = vec2(self.cfg.x, self.cfg.y);
+        let sway = self.cfg.sway.to_radians();
+        let radius = w.repel_radius;
+        for i in 0..self.segs.len() {
+            let (base_angle, start) = match self.segs[i].parent {
+                Some(p) => (self.segs[p].angle, self.segs[p].end),
+                None => {
+                    let s = &self.segs[i];
+                    (s.root_angle, origin + dir(s.root_angle) * s.root_off)
+                }
+            };
+            let s = &mut self.segs[i];
+            let lv = s.level as f32;
+            let wave = (w.t * 0.7 + s.phase).sin() * 0.7 + (w.t * 1.9 + s.phase * 2.3).sin() * 0.3;
+            s.angle = base_angle + s.rel + sway * wave * (0.25 + lv * 0.3) + s.bend;
+            s.start = start;
+            let g = ((tg - s.birth) / s.dur).clamp(0.0, 1.0);
+            s.vis = s.len * g;
+            s.end = start + dir(s.angle) * s.vis;
+
+            // Push away from the cursor.
+            let mut target = 0.0;
+            if w.presence > 0.0 && radius > 0.0 && s.vis > 0.0 {
+                let d = s.end - m;
+                let dist = d.length();
+                if dist < radius {
+                    let f = (1.0 - dist / radius).powi(2) * w.repel_strength * w.presence;
+                    let perp = dir(s.angle).perp();
+                    let sign = perp.dot(d).signum();
+                    target = sign * f * 0.45 / (1.0 + s.r0 * 0.06);
+                }
+            }
+            spring(&mut s.bend, &mut s.bend_v, target, 40.0, 7.0, dt);
+        }
+        for l in &mut self.leaves {
+            let s = &self.segs[l.seg];
+            let at = s.start + dir(s.angle) * s.vis * l.t;
+            let mut target = 0.0;
+            if w.presence > 0.0 && radius > 0.0 {
+                let d = at - m;
+                let dist = d.length();
+                if dist < radius * 0.8 {
+                    let f = (1.0 - dist / (radius * 0.8)).powi(2) * w.repel_strength * w.presence;
+                    target = dir(s.angle + l.rel).perp().dot(d).signum() * f * 0.9;
+                }
+            }
+            spring(&mut l.bend, &mut l.bend_v, target, 60.0, 6.0, dt);
+        }
+    }
+
+    fn emit(&self, o: &mut Out, w: &World) {
+        let tg = w.t - w.grow_t0;
+        for (i, s) in self.segs.iter().enumerate() {
+            if s.vis < 0.5 {
+                continue;
+            }
+            let g = s.vis / s.len;
+            let r1 = s.r0 + (s.r1 - s.r0) * g;
+            let rmax = s.r0.max(r1);
+            o.seg(KIND_BRANCH, s.start, s.end, vec2(rmax, rmax), i as f32 * 0.137, [s.vis, s.r0, r1, 0.0], [0.0; 4], 1.0);
+        }
+        for l in &self.leaves {
+            let s = &self.segs[l.seg];
+            let born = s.birth + s.dur * l.t;
+            let g = smoothstep(0.0, 0.9, tg - born);
+            if g <= 0.0 {
+                continue;
+            }
+            let at = s.start + dir(s.angle) * s.vis * l.t;
+            let flutter = (w.t * (1.3 + l.seed) + l.seed * 40.0).sin() * 0.08;
+            let a = s.angle + l.rel + flutter + l.bend;
+            let len = l.size * g;
+            let wid = len * 0.42;
+            let d = dir(a);
+            let center = at + d * len * 0.62;
+            let half = vec2(len * 0.72, wid * 0.5 + len * l.curl.abs() * 0.1 + 2.0) + Vec2::splat(o.blur + 2.0);
+            o.push(KIND_LEAF, center, d, half, l.seed, [len, wid, l.curl, l.side], [0.0; 4], 1.0);
+        }
+    }
+}
+
+// ----------------------------------------------------------------- rays ----
+
+struct RayDef {
+    angle: f32,
+    rate: f32,
+    phase: f32,
+    len: f32,
+    width: f32,
+}
+
+struct RaysRt {
+    cfg: Rays,
+    rays: Vec<RayDef>,
+    boost: f32,
+}
+
+impl RaysRt {
+    fn new(cfg: Rays) -> Self {
+        let mut r = Rng::new(cfg.seed);
+        let rays = (0..cfg.count)
+            .map(|_| RayDef {
+                angle: r.range(0.0, TAU),
+                rate: r.range(0.5, 1.5),
+                phase: r.f(),
+                len: r.range(40.0, 260.0),
+                width: r.range(0.6, 3.0),
+            })
+            .collect();
+        RaysRt { cfg, rays, boost: 0.0 }
+    }
+
+    fn emit(&self, o: &mut Out, t: f32) {
+        let c = vec2(self.cfg.x, self.cfg.y);
+        for ray in &self.rays {
+            let f = (t * self.cfg.speed * ray.rate * (1.0 + self.boost) + ray.phase).fract();
+            let r = self.cfg.inner + (self.cfg.outer - self.cfg.inner) * f.powf(1.6);
+            let d = dir(ray.angle);
+            let len = ray.len * (0.4 + f * 1.2);
+            let center = c + d * r;
+            let inten = (PI * f).sin();
+            o.push(
+                KIND_STREAK,
+                center,
+                d,
+                vec2(len * 0.5 + 3.0, ray.width + 3.0 + o.blur),
+                0.0,
+                [len, ray.width, inten, 0.0],
+                [0.0; 4],
+                self.cfg.opacity,
+            );
+        }
+    }
+}
+
+// ------------------------------------------------------------------ arm ----
+
+struct ArmRt {
+    cfg: Arm,
+    target: Vec2,
+    grip: f32,
+}
+
+impl ArmRt {
+    fn new(cfg: Arm) -> Self {
+        let target = vec2(cfg.x, cfg.y) + dir(cfg.angle.to_radians()) * cfg.length * 0.75;
+        ArmRt { cfg, target, grip: 0.0 }
+    }
+
+    fn update(&mut self, w: &Ctx, m: Vec2, dt: f32) {
+        let s = vec2(self.cfg.x, self.cfg.y);
+        let len = self.cfg.length;
+        let rest = s
+            + dir(self.cfg.angle.to_radians()) * len * 0.72
+            + vec2((w.t * 0.5 + self.cfg.x).sin(), (w.t * 0.37 + self.cfg.y).cos()) * len * 0.05;
+        let prox = w.presence * smoothstep(len * 1.7, len * 0.7, (m - s).length());
+        let mut goal = rest.lerp(m, (self.cfg.reach * prox).clamp(0.0, 1.0));
+        let d = goal - s;
+        goal = s + d.clamp_length(len * 0.35, len * 0.97);
+        self.target += (goal - self.target) * (1.0 - (-dt * 2.5).exp());
+        let grip_goal = prox * smoothstep(len * 0.5, len * 0.05, (m - self.target).length()).max(prox * 0.4);
+        self.grip += (grip_goal - self.grip) * (1.0 - (-dt * 4.0).exp());
+    }
+
+    fn emit(&self, o: &mut Out, t: f32) {
+        let s = vec2(self.cfg.x, self.cfg.y);
+        let l1 = self.cfg.length * 0.5;
+        let l2 = l1;
+        let th = self.cfg.thickness;
+        let to = self.target - s;
+        let d = to.length().max(1.0);
+        let cos_a = ((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d)).clamp(-1.0, 1.0);
+        let flip = if self.cfg.flip { -1.0 } else { 1.0 };
+        let sh = to.y.atan2(to.x) + cos_a.acos() * flip;
+        let e = s + dir(sh) * l1;
+        let wr = self.target;
+
+        let bone = |o: &mut Out, a: Vec2, b: Vec2, r: f32, seed: f32| {
+            let knob = r * 0.75;
+            o.seg(KIND_BONE, a, b, vec2(knob + 2.0, r.max(knob) * 1.8 + 2.0), seed, [(b - a).length(), r, knob, 0.0], [0.0; 4], 1.0);
+        };
+        bone(o, s, e, th * 0.5, 1.0);
+        let fd = (wr - e).normalize_or_zero();
+        let fp = fd.perp();
+        bone(o, e + fp * th * 0.22, wr + fp * th * 0.28, th * 0.26, 2.0);
+        bone(o, e - fp * th * 0.22, wr - fp * th * 0.2, th * 0.22, 3.0);
+
+        // Hand: four fingers plus a thumb, curling with grip.
+        let ha = fd.y.atan2(fd.x);
+        let hl = self.cfg.length;
+        for i in 0..4 {
+            let k = i as f32 - 1.5;
+            let a0 = ha + k * 0.16;
+            let base = wr + fp * k * th * 0.42;
+            let mc_end = base + dir(a0) * hl * 0.1;
+            bone(o, base, mc_end, th * 0.2, 10.0 + i as f32);
+            let curl = (0.22 + self.grip * 0.55 + (t * 1.3 + i as f32).sin() * 0.05) * flip;
+            let mut p = mc_end;
+            let mut a = a0;
+            for (j, fl) in [0.07, 0.05, 0.038].iter().enumerate() {
+                a += curl;
+                let q = p + dir(a) * hl * fl * (1.0 - (k.abs() - 0.5) * 0.12);
+                bone(o, p, q, th * (0.18 - j as f32 * 0.025), 20.0 + i as f32 * 3.0 + j as f32);
+                p = q;
+            }
+        }
+        let ta = ha - 0.9 * flip;
+        let tb = wr - fp * th * 0.9 * flip;
+        let mut p = tb;
+        let mut a = ta;
+        for (j, fl) in [0.08, 0.06, 0.045].iter().enumerate() {
+            let q = p + dir(a) * hl * fl;
+            bone(o, p, q, th * (0.21 - j as f32 * 0.03), 40.0 + j as f32);
+            p = q;
+            a += (0.35 + self.grip * 0.4) * flip;
+        }
+    }
+}
+
+// ------------------------------------------------------------ particles ----
+
+struct Particle {
+    pos: Vec2,
+    vel: Vec2,
+    rot: f32,
+    rotv: f32,
+    size: f32,
+    z: f32,
+    seed: f32,
+}
+
+struct PartRt {
+    cfg: Particles,
+    ps: Vec<Particle>,
+    rng: Rng,
+}
+
+impl PartRt {
+    fn new(cfg: Particles) -> Self {
+        let mut rng = Rng::new(cfg.seed);
+        let ps = (0..cfg.count)
+            .map(|_| Particle {
+                pos: vec2(rng.sym(1100.0), rng.sym(560.0)),
+                vel: Vec2::ZERO,
+                rot: rng.range(0.0, TAU),
+                rotv: rng.sym(1.5),
+                size: cfg.size * rng.range(0.6, 1.3),
+                z: rng.range(0.6, 1.3),
+                seed: rng.f(),
+            })
+            .collect();
+        PartRt { cfg, ps, rng }
+    }
+
+    fn update(&mut self, w: &Ctx, m: Vec2, dt: f32) {
+        let hw = w.half_width + 80.0;
+        for p in &mut self.ps {
+            let goal = vec2(
+                self.cfg.wind + (w.t * 0.8 + p.seed * 20.0).sin() * 25.0,
+                self.cfg.speed * p.z,
+            );
+            p.vel += (goal - p.vel) * (1.0 - (-dt * 0.8).exp());
+            if w.gusts && w.presence > 0.0 {
+                let d = (p.pos - m).length();
+                if d < 260.0 {
+                    p.vel += w.mouse_vel * (1.0 - d / 260.0) * dt * 3.0 * w.presence;
+                }
+            }
+            p.vel = p.vel.clamp_length_max(900.0);
+            p.pos += p.vel * dt;
+            p.rot += (p.rotv + p.vel.x * 0.004) * dt;
+            if p.pos.y > 600.0 {
+                p.pos = vec2(self.rng.sym(hw), -600.0);
+            }
+            if p.pos.y < -620.0 {
+                p.pos.y = 600.0;
+            }
+            if p.pos.x > hw {
+                p.pos.x = -hw;
+            } else if p.pos.x < -hw {
+                p.pos.x = hw;
+            }
+        }
+    }
+
+    fn emit(&self, o: &mut Out) {
+        for p in &self.ps {
+            let s = p.size * p.z;
+            match self.cfg.kind {
+                ParticleKind::Leaves => {
+                    let curl = (p.rot * 1.7).sin() * 0.8;
+                    // Fake 3D tumbling by squashing the width.
+                    let wid = s * 0.42 * (0.35 + 0.65 * (p.rot * 1.3).cos().abs());
+                    o.push(KIND_LEAF, p.pos, dir(p.rot), vec2(s * 0.75, s * 0.4) + Vec2::splat(o.blur + 2.0), p.seed, [s, wid, curl, 1.0], [0.0; 4], 1.0);
+                }
+                ParticleKind::Ash => {
+                    let r = s * 0.5;
+                    o.push(KIND_GLOW, p.pos, Vec2::X, Vec2::splat(r), p.seed, [r, 0.55, 0.0, 0.0], [0.85, 0.83, 0.8, 0.0], 1.0);
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------ lightning ----
+
+struct Bolt {
+    segs: Vec<(Vec2, Vec2, f32)>,
+    age: f32,
+    life: f32,
+}
+
+struct LightRt {
+    cfg: Lightning,
+    rng: Rng,
+    next: f32,
+    bolts: Vec<Bolt>,
+}
+
+impl LightRt {
+    fn new(cfg: Lightning) -> Self {
+        let mut rng = Rng::new(cfg.seed);
+        let next = if cfg.interval[1] > 0.0 { rng.range(cfg.interval[0], cfg.interval[1]) * 0.5 } else { f32::INFINITY };
+        LightRt { cfg, rng, next, bolts: Vec::new() }
+    }
+
+    fn path(rng: &mut Rng, a: Vec2, b: Vec2, levels: u32, rough: f32) -> Vec<Vec2> {
+        let mut pts = vec![a, b];
+        let mut amp = (b - a).length() * rough;
+        for _ in 0..levels {
+            let mut next = Vec::with_capacity(pts.len() * 2);
+            for w in pts.windows(2) {
+                let (p, q) = (w[0], w[1]);
+                let n = (q - p).perp().normalize_or_zero();
+                next.push(p);
+                next.push((p + q) * 0.5 + n * rng.sym(amp));
+            }
+            next.push(*pts.last().unwrap());
+            pts = next;
+            amp *= 0.52;
+        }
+        pts
+    }
+
+    fn strike(&mut self, from: Vec2, to: Vec2) {
+        let th = self.cfg.thickness;
+        let main = Self::path(&mut self.rng, from, to, 7, 0.18);
+        let mut segs: Vec<(Vec2, Vec2, f32)> = main.windows(2).map(|w| (w[0], w[1], th)).collect();
+        let forks = 2 + (self.rng.f() * 3.0) as usize;
+        for _ in 0..forks {
+            let i = (self.rng.range(0.15, 0.8) * main.len() as f32) as usize;
+            let a = main[i];
+            let d = (to - from).normalize_or_zero();
+            let fd = dir(d.y.atan2(d.x) + self.rng.sym(0.9));
+            let b = a + fd * (to - from).length() * self.rng.range(0.15, 0.35);
+            let fp = Self::path(&mut self.rng, a, b, 5, 0.22);
+            segs.extend(fp.windows(2).map(|w| (w[0], w[1], th * 0.5)));
+        }
+        self.bolts.push(Bolt { segs, age: 0.0, life: 0.55 });
+    }
+
+    /// Returns flash strength if a strike started.
+    fn update(&mut self, w: &Ctx, m: Vec2, dt: f32, click: bool) -> f32 {
+        let mut flash = 0.0;
+        if click {
+            let from = vec2(m.x + self.rng.sym(220.0), -620.0);
+            self.strike(from, m);
+            flash = self.cfg.flash;
+        }
+        if w.t >= self.next {
+            let c = self.cfg;
+            let to = vec2(c.x + self.rng.sym(c.spread * 0.4), c.y + self.rng.sym(120.0));
+            let from = vec2(c.x + self.rng.sym(c.spread), -620.0);
+            self.strike(from, to);
+            flash = c.flash;
+            self.next = w.t + self.rng.range(c.interval[0], c.interval[1].max(c.interval[0]));
+        }
+        for b in &mut self.bolts {
+            b.age += dt;
+        }
+        self.bolts.retain(|b| b.age < b.life);
+        flash
+    }
+
+    fn emit(&self, o: &mut Out) {
+        for b in &self.bolts {
+            let k = b.age / b.life;
+            let restrike = if (0.12..0.2).contains(&b.age) { 0.6 } else { 0.0 };
+            let flick = if ((b.age * 40.0) as i32) % 3 == 0 { 0.7 } else { 1.0 };
+            let inten = ((1.0 - k).powf(1.5) * flick + restrike).min(1.3);
+            for &(a, c, th) in &b.segs {
+                o.seg(KIND_BOLT, a, c, Vec2::splat(th * 6.0), 0.0, [(c - a).length(), th, inten, 0.0], [0.0; 4], 1.0);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- world ----
+
+/// Read-only frame context handed to items while the world is borrowed mutably.
+struct Ctx {
+    t: f32,
+    grow_t0: f32,
+    mouse: Vec2,
+    mouse_vel: Vec2,
+    presence: f32,
+    click: bool,
+    click_pos: Vec2,
+    eye_tracking: bool,
+    gusts: bool,
+    repel_radius: f32,
+    repel_strength: f32,
+    half_width: f32,
+}
+
+impl World {
+    pub fn new(scene: Scene) -> Self {
+        let mut layers: Vec<LayerRt> = scene
+            .layers
+            .into_iter()
+            .map(|l| LayerRt {
+                depth: l.depth,
+                blur: l.blur,
+                fog: l.fog,
+                off: Vec2::ZERO,
+                items: l
+                    .elements
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, e)| match e {
+                        Element::Skull(c) => Item::Skull(SkullRt {
+                            look: Vec2::ZERO,
+                            glow: c.eye_glow,
+                            jaw: 0.02,
+                            jaw_v: 0.0,
+                            tilt: c.rotation.to_radians(),
+                            seed: i as f32 * 0.31,
+                            cfg: c,
+                        }),
+                        Element::Branches(c) => Item::Tree(Tree::new(c)),
+                        Element::Ring(c) => Item::Ring(c),
+                        Element::Rays(c) => Item::Rays(RaysRt::new(c)),
+                        Element::Arm(c) => Item::Arm(ArmRt::new(c)),
+                        Element::Particles(c) => Item::Particles(PartRt::new(c)),
+                        Element::Lightning(c) => Item::Lightning(LightRt::new(c)),
+                        Element::Glow(c) => Item::Glow(c),
+                    })
+                    .collect(),
+            })
+            .collect();
+        layers.sort_by(|a, b| a.depth.total_cmp(&b.depth));
+        World {
+            style: scene.style,
+            interaction: scene.interaction,
+            fps: scene.meta.fps.clamp(1, 240),
+            t: 0.0,
+            grow_t0: 0.0,
+            mouse: Vec2::ZERO,
+            mouse_s: Vec2::ZERO,
+            mouse_vel: Vec2::ZERO,
+            presence: 0.0,
+            flash: 0.0,
+            layers,
+        }
+    }
+
+    pub fn fps(&self) -> u32 {
+        self.fps
+    }
+
+    pub fn regrow(&mut self) {
+        self.grow_t0 = self.t;
+    }
+
+    pub fn update(&mut self, dt: f32, input: Input, aspect: f32) {
+        let dt = dt.clamp(0.0, 0.1);
+        self.t += dt;
+        if input.inside {
+            if dt > 0.0 {
+                let v = (input.mouse - self.mouse) / dt;
+                self.mouse_vel += (v - self.mouse_vel) * (1.0 - (-dt * 12.0).exp());
+            }
+            self.mouse = input.mouse;
+        } else {
+            self.mouse_vel *= (-dt * 6.0).exp();
+        }
+        let p_goal = if input.inside { 1.0 } else { 0.0 };
+        self.presence += (p_goal - self.presence) * (1.0 - (-dt * 3.0).exp());
+        self.mouse_s += (self.mouse * self.presence - self.mouse_s) * (1.0 - (-dt * 2.5).exp());
+        self.flash *= (-dt * 9.0).exp();
+
+        let click = input.click;
+        if click && self.interaction.click == ClickAction::Regrow {
+            self.regrow();
+        }
+        let lightning_click = click && self.interaction.click == ClickAction::Lightning;
+        let mut strike_done = false;
+        let mut flash = 0.0f32;
+
+        let it = &self.interaction;
+        let ctx = Ctx {
+            t: self.t,
+            grow_t0: self.grow_t0,
+            mouse: self.mouse,
+            mouse_vel: self.mouse_vel,
+            presence: self.presence,
+            click,
+            click_pos: self.mouse,
+            eye_tracking: it.eye_tracking,
+            gusts: it.gusts,
+            repel_radius: it.repel_radius,
+            repel_strength: it.repel_strength,
+            half_width: 540.0 * aspect,
+        };
+        for layer in &mut self.layers {
+            let drift = vec2((self.t * 0.13).sin(), (self.t * 0.11).cos()) * 5.0;
+            layer.off = (-self.mouse_s / 960.0 * it.parallax + drift) * layer.depth;
+            // Cursor position as seen inside this (shifted) layer.
+            let m = self.mouse - layer.off;
+            let lctx = Ctx { mouse: m, click_pos: m, ..ctx };
+            for item in &mut layer.items {
+                match item {
+                    Item::Skull(s) => s.update(&lctx, dt),
+                    Item::Tree(tr) => tr.update(&lctx, m, dt),
+                    Item::Arm(a) => a.update(&lctx, m, dt),
+                    Item::Particles(p) => p.update(&lctx, m, dt),
+                    Item::Rays(r) => r.boost += ((self.flash * 3.0) - r.boost) * (1.0 - (-dt * 4.0).exp()),
+                    Item::Lightning(l) => {
+                        let here = lightning_click && !strike_done;
+                        strike_done |= here;
+                        flash = flash.max(l.update(&lctx, m, dt, here));
+                    }
+                    Item::Ring(_) | Item::Glow(_) => {}
+                }
+            }
+        }
+        self.flash = self.flash.max(flash);
+    }
+
+    pub fn emit(&self, aspect: f32, out: &mut Vec<Inst>) {
+        out.clear();
+        let hw = 540.0 * aspect + 20.0;
+        let full = |kind| Inst {
+            center: [0.0, 0.0],
+            axis: [1.0, 0.0],
+            half: [hw, 560.0],
+            kind,
+            seed: 0.0,
+            p0: [0.0; 4],
+            p1: [0.0; 4],
+            style: [0.0, 0.0, 1.0, 1.0],
+        };
+        out.push(full(KIND_BG));
+        for layer in &self.layers {
+            let mut o = Out { v: out, off: layer.off, blur: layer.blur, fog: layer.fog };
+            for item in &layer.items {
+                match item {
+                    Item::Skull(s) => s.emit(&mut o, self.t),
+                    Item::Tree(tr) => tr.emit(&mut o, self),
+                    Item::Ring(r) => {
+                        let ticks = r.ticks.max(1) as f32;
+                        let phase = self.t * r.speed / 360.0 * ticks;
+                        let ext = r.radius + r.tick_length * 2.0 + 4.0;
+                        o.push(
+                            KIND_RING,
+                            vec2(r.x, r.y),
+                            Vec2::X,
+                            Vec2::splat(ext),
+                            0.0,
+                            [r.radius, ticks, r.tick_length, phase],
+                            [r.arcs as f32, -self.t * r.speed.to_radians() * 0.6, r.opacity, 0.0],
+                            1.0,
+                        );
+                    }
+                    Item::Rays(r) => r.emit(&mut o, self.t),
+                    Item::Arm(a) => a.emit(&mut o, self.t),
+                    Item::Particles(p) => p.emit(&mut o),
+                    Item::Lightning(l) => l.emit(&mut o),
+                    Item::Glow(g) => {
+                        let k = 1.0 + 0.25 * (self.t * TAU * g.pulse).sin();
+                        o.push(
+                            KIND_GLOW,
+                            vec2(g.x, g.y),
+                            Vec2::X,
+                            Vec2::splat(g.radius),
+                            0.0,
+                            [g.radius, g.intensity * k, 0.0, 0.0],
+                            [g.color[0], g.color[1], g.color[2], 0.0],
+                            1.0,
+                        );
+                    }
+                }
+            }
+        }
+        out.push(full(KIND_OVERLAY));
+    }
+
+    pub fn uniforms(&self, width: u32, height: u32) -> Uniforms {
+        let s = &self.style;
+        let c = |v: [f32; 3]| [v[0], v[1], v[2], 1.0];
+        Uniforms {
+            res: [width as f32, height as f32],
+            scale: height as f32 / 1080.0,
+            time: self.t,
+            mouse: self.mouse.into(),
+            flash: self.flash,
+            grain: s.grain,
+            bg: c(s.background),
+            paper: c(s.paper),
+            ink: c(s.ink),
+            misc: [s.vignette, s.hatch_density, 0.0, 0.0],
+        }
+    }
+}

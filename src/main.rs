@@ -1,0 +1,166 @@
+mod format;
+mod preview;
+mod render;
+mod scene;
+mod sim;
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{bail, Context, Result};
+use glam::vec2;
+
+use crate::scene::Scene;
+use crate::sim::{Input, World};
+
+const USAGE: &str = "\
+wall-hunt: procedural live wallpapers
+
+USAGE:
+  wall-hunt preview <scene.toml|scene.lwall>
+  wall-hunt pack <scene.toml> [out.lwall]
+  wall-hunt unpack <scene.lwall> [out.toml]
+  wall-hunt info <scene.lwall|scene.toml>
+  wall-hunt render <scene> <out.png> [--time SECONDS] [--size WxH] [--mouse X,Y] [--click-at SECONDS]
+
+Preview keys: Esc/Q quit, F fullscreen, R regrow, Space pause.
+In preview, a .toml source is reloaded when the file changes.";
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("error: {e:#}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(cmd) = args.first() else {
+        println!("{USAGE}");
+        return Ok(());
+    };
+    let rest = &args[1..];
+    match cmd.as_str() {
+        "preview" => preview::run(PathBuf::from(arg(rest, 0)?)),
+        "pack" => pack(rest),
+        "unpack" => unpack(rest),
+        "info" => info(Path::new(arg(rest, 0)?)),
+        "render" => render(rest),
+        "-h" | "--help" | "help" => {
+            println!("{USAGE}");
+            Ok(())
+        }
+        other => bail!("unknown command `{other}`\n\n{USAGE}"),
+    }
+}
+
+fn arg(args: &[String], i: usize) -> Result<&str> {
+    args.get(i).map(String::as_str).with_context(|| format!("missing argument\n\n{USAGE}"))
+}
+
+fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
+}
+
+/// Loads a scene from TOML source or a packed `.lwall` file (detected by magic bytes).
+pub fn load(path: &Path) -> Result<Scene> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    if bytes.starts_with(format::MAGIC) {
+        format::decode(&bytes).with_context(|| format!("decoding {}", path.display()))
+    } else {
+        let text = std::str::from_utf8(&bytes).context("scene source is not UTF-8")?;
+        toml::from_str(text).with_context(|| format!("parsing {}", path.display()))
+    }
+}
+
+fn pack(args: &[String]) -> Result<()> {
+    let src = Path::new(arg(args, 0)?);
+    let out = args.get(1).map(PathBuf::from).unwrap_or_else(|| src.with_extension("lwall"));
+    let scene = load(src)?;
+    let bytes = format::encode(&scene)?;
+    std::fs::write(&out, &bytes).with_context(|| format!("writing {}", out.display()))?;
+    let src_len = std::fs::metadata(src)?.len();
+    println!("{} -> {} ({} bytes, source {} bytes)", src.display(), out.display(), bytes.len(), src_len);
+    Ok(())
+}
+
+fn unpack(args: &[String]) -> Result<()> {
+    let src = Path::new(arg(args, 0)?);
+    let out = args.get(1).map(PathBuf::from).unwrap_or_else(|| src.with_extension("toml"));
+    let scene = load(src)?;
+    std::fs::write(&out, toml::to_string_pretty(&scene)?)?;
+    println!("{} -> {}", src.display(), out.display());
+    Ok(())
+}
+
+fn info(path: &Path) -> Result<()> {
+    let bytes = std::fs::read(path)?;
+    if bytes.starts_with(format::MAGIC) {
+        format::verify(&bytes)?;
+        println!("{}: {} bytes, format v{}", path.display(), bytes.len(), u16::from_le_bytes([bytes[4], bytes[5]]));
+        for (c, _) in format::chunks(&bytes)? {
+            println!(
+                "  chunk {} stored {} B, raw {} B, flags {:#x}",
+                String::from_utf8_lossy(&c.tag),
+                c.stored_len,
+                c.raw_len,
+                c.flags
+            );
+        }
+    }
+    let scene = load(path)?;
+    println!("name: {}  author: {}  fps cap: {}", scene.meta.name, scene.meta.author, scene.meta.fps);
+    for (i, l) in scene.layers.iter().enumerate() {
+        let kinds: Vec<String> = l
+            .elements
+            .iter()
+            .map(|e| format!("{:?}", e).split('(').next().unwrap_or("?").to_lowercase())
+            .collect();
+        println!("  layer {i}: depth {:.2} blur {:.1} fog {:.2}: {}", l.depth, l.blur, l.fog, kinds.join(", "));
+    }
+    Ok(())
+}
+
+/// Renders one frame headless. Simulates from t=0 at 60 Hz so growth and
+/// springs are in the same state as in a live preview.
+fn render(args: &[String]) -> Result<()> {
+    let scene = load(Path::new(arg(args, 0)?))?;
+    let out = PathBuf::from(arg(args, 1)?);
+    let time: f32 = flag(args, "--time").map(str::parse).transpose()?.unwrap_or(8.0);
+    let (w, h) = match flag(args, "--size") {
+        Some(s) => {
+            let (a, b) = s.split_once('x').context("--size must be WxH")?;
+            (a.parse()?, b.parse()?)
+        }
+        None => (1920u32, 1080u32),
+    };
+    let mouse = match flag(args, "--mouse") {
+        Some(s) => {
+            let (a, b) = s.split_once(',').context("--mouse must be X,Y in canvas units")?;
+            Some(vec2(a.parse()?, b.parse()?))
+        }
+        None => None,
+    };
+    let click_at: Option<f32> = flag(args, "--click-at").map(str::parse).transpose()?;
+    let aspect = w as f32 / h as f32;
+    let mut world = World::new(scene);
+    let dt = 1.0 / 60.0;
+    let steps = (time / dt).round() as u32;
+    let mut clicked = false;
+    for i in 0..steps {
+        let t = i as f32 * dt;
+        let click = click_at.is_some_and(|c| !clicked && t >= c);
+        clicked |= click;
+        let input = Input { mouse: mouse.unwrap_or_default(), inside: mouse.is_some(), click };
+        world.update(dt, input, aspect);
+    }
+    let mut insts = Vec::new();
+    world.emit(aspect, &mut insts);
+    let pixels = render::render_offscreen(w, h, &world.uniforms(w, h), &insts)?;
+    let file = std::fs::File::create(&out)?;
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header()?.write_image_data(&pixels)?;
+    println!("wrote {} ({} primitives)", out.display(), insts.len());
+    Ok(())
+}
