@@ -169,17 +169,19 @@ wall-hunt daemon scene.lwall --accent-from-ii --accent-strength 0.6
 - The primary colour tints most things. The secondary colour tints the
   lightning, the screen flash and the light that follows the cursor.
 - `--accent-strength K` scales everything, from 0 (none) to 1 (default).
-- `--accent-from-ii` follows the Illogical Impulse theme:
-  - With a named scheme (`appearance.palette.namedScheme` in
-    `~/.config/illogical-impulse/config.json`, for example `gruvbox`) or a
-    manual `accentColor`, the accents are `primary` and `secondary` from
-    `~/.local/state/quickshell/user/generated/colors.json`.
-  - With Material You colours, the shell takes its colours from the
-    wallpaper, so the scene keeps its own. The violet cast is there so that
-    the shell then gets a violet palette (primary `#d4bbfc`) instead of the
-    blue fallback it picks for grey images.
-  - The daemon watches both files, and a theme change fades in on the running
+- `--accent-from-ii` follows the Illogical Impulse theme: the accents are
+  `primary` and `secondary` from
+  `~/.local/state/quickshell/user/generated/colors.json`, the colours the
+  shell generated for its own UI, whatever they came from (Material You from
+  the wallpaper or from a seed colour, or a named scheme).
+  - With Material You colours taken from the wallpaper itself, the scene is
+    tinted with its own lavender. The violet cast of the scenes is there so
+    that the shell gets a violet palette (primary about `#cfbdfe`) instead of
+    the blue fallback it picks for grey images.
+  - The daemon watches the file, and a theme change fades in on the running
     wallpaper within a second.
+  - To change palettes, use `wall-hunt-palette` (see
+    [Palettes](#palettes)).
 - `wall-hunt render` takes the same options.
 
 ## Pause over IPC
@@ -316,6 +318,39 @@ background) and `modules/ii/overview/NiriOverview.qml`.
 Caveat from Illogical Impulse itself: `switchwall.sh` runs
 `pkill -f mpvpaper`, which also kills any other process whose command line
 contains "mpvpaper".
+
+### Palettes
+
+`wall-hunt-palette` (installed by `install.sh` next to `wall-hunt`) switches
+the colour palette of the whole desktop while the shell stays on Material
+You. Material You builds every colour from one seed: the shell UI, GTK and Qt
+apps, the terminal, and through `--accent-from-ii` the eye and leaves of the
+wallpaper. The script picks that seed:
+
+```sh
+wall-hunt-palette list            # presets, with colour swatches
+wall-hunt-palette gruvbox         # a preset
+wall-hunt-palette '#e0455a'       # any colour
+wall-hunt-palette wallpaper       # back to colours from the wallpaper
+wall-hunt-palette                 # show the current setting
+wall-hunt-palette --type scheme-expressive nord   # also set the scheme type
+```
+
+Presets: violet, gruvbox, gruvbox-red, catppuccin, rose-pine, dracula, nord,
+tokyo-night, kanagawa, everforest, solarized, crimson, emerald, amber, ocean.
+They set the hue and mood of each palette; Material You makes its own tones
+from it, so they are not exact copies of those themes.
+
+Unlike a named scheme (Settings > colour scheme), whose terminal colours are
+fixed, Material You harmonizes the terminal colours towards the seed: red,
+green, blue and the rest take on the accent, as they do with an image
+wallpaper.
+
+Under the hood it calls II's own
+`switchwall.sh --scheme-name clear --color HEX --noswitch` (or `--noswitch
+--image <current wallpaper>` for `wallpaper`), so the wallpaper is left
+alone: a running scene is not restarted, it only fades to the new accents.
+Set `II_DIR` to point it at another quickshell config.
 
 ### Other shells and compositors
 

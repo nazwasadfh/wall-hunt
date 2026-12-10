@@ -13,8 +13,8 @@ pub type Pair = ([f32; 3], [f32; 3]);
 pub enum Source {
     None,
     Fixed(Pair),
-    /// Illogical Impulse: accents from its named colour scheme; none when its
-    /// colours are Material You colours taken from the wallpaper itself.
+    /// Illogical Impulse: accents from the colours the shell generated, the
+    /// same ones its UI and terminal use, whatever produced them.
     Ii,
 }
 
@@ -76,13 +76,6 @@ fn ii_colors() -> PathBuf {
 }
 
 fn ii_accent() -> Option<Pair> {
-    let config: serde_json::Value = serde_json::from_slice(&std::fs::read(ii_config()).ok()?).ok()?;
-    let palette = &config["appearance"]["palette"];
-    let set = |k: &str| palette[k].as_str().is_some_and(|s| !s.is_empty());
-    // Material You colours come from the wallpaper: keep the scene's own look.
-    if !set("namedScheme") && !set("accentColor") {
-        return None;
-    }
     let colors: serde_json::Value = serde_json::from_slice(&std::fs::read(ii_colors()).ok()?).ok()?;
     let get = |k: &str| colors[k].as_str().and_then(|s| hex(s).ok());
     let primary = get("primary")?;

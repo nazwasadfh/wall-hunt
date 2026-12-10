@@ -42,9 +42,8 @@ compositors (Hyprland, Sway, ...), one surface per monitor.
 
 ACCENT: light colour accents on the eye, rings, glow and click wave.
   --accent #RRGGBB[,#RRGGBB]  fixed primary (and secondary) colour
-  --accent-from-ii            follow the Illogical Impulse theme: its named
-                              scheme's colours, none for Material You colours
-                              (those come from the wallpaper itself)
+  --accent-from-ii            follow the Illogical Impulse theme: the primary
+                              and secondary colours it generated for its UI
   --accent-strength K         0..1, default 1";
 
 fn main() {

@@ -6,7 +6,8 @@
 #   QUICKSHELL_CONFIG_DIR defaults to ~/.config/quickshell/ii
 #
 # Steps:
-#   1. builds wall-hunt and installs it to ~/.local/bin/wall-hunt
+#   1. builds wall-hunt and installs it to ~/.local/bin/wall-hunt, with the
+#      palette switcher ~/.local/bin/wall-hunt-palette
 #   2. copies the scenes to ~/.local/revolt-os/wallpapers-live
 #   3. applies quickshell-ii.patch to the config with `git apply --3way`
 #      (or `patch` if the config is not a git repository)
@@ -27,6 +28,9 @@ echo ":: building wall-hunt"
 cargo build --release --manifest-path "$repo/Cargo.toml"
 install -Dm755 "$repo/target/release/wall-hunt" "$bin_dir/wall-hunt"
 echo "   installed $bin_dir/wall-hunt"
+sed "s|@II_DIR@|$config|" "$here/wall-hunt-palette" > "$bin_dir/wall-hunt-palette"
+chmod 755 "$bin_dir/wall-hunt-palette"
+echo "   installed $bin_dir/wall-hunt-palette"
 
 echo ":: copying scenes to $live_dir"
 mkdir -p "$live_dir"

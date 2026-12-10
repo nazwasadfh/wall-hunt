@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Switch the colour palette of Illogical Impulse and of the wall-hunt
+# wallpaper together, while the shell stays on Material You colours.
+#
+# Material You builds a whole palette (shell UI, GTK/Qt apps, terminal, and
+# through `--accent-from-ii` the wallpaper's accents) from one seed colour.
+# This script picks that seed: a preset, any #RRGGBB, or the wallpaper.
+# Terminal colours are harmonized towards the seed, so red, green and the
+# rest take on the accent, the same as with an image wallpaper.
+#
+#   wall-hunt-palette list            show the presets
+#   wall-hunt-palette wallpaper       colours from the current wallpaper
+#   wall-hunt-palette gruvbox         a preset
+#   wall-hunt-palette '#e0455a'       any colour
+#   wall-hunt-palette                 show the current setting
+#
+# Options (before the palette):
+#   --type TYPE   Material scheme type: scheme-tonal-spot, scheme-content,
+#                 scheme-expressive, scheme-fidelity, scheme-fruit-salad,
+#                 scheme-monochrome, scheme-neutral, scheme-rainbow or auto.
+#                 Kept until changed.
+#
+# Wallpapers stay as they are; a live wall-hunt scene is not restarted, it
+# only fades to the new accents.
+
+set -euo pipefail
+
+# install.sh fills in the config it patched; II_DIR in the environment wins.
+DEFAULT_II_DIR="@II_DIR@"
+[[ "$DEFAULT_II_DIR" == "@II_DIR""@" ]] && DEFAULT_II_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/ii"
+II_DIR="${II_DIR:-$DEFAULT_II_DIR}"
+SWITCHWALL="$II_DIR/scripts/colors/switchwall.sh"
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/config.json"
+
+# Seed colours. Material You keeps the hue and builds its own tones from it,
+# so these give the mood of each palette, not its exact colours.
+declare -A PRESETS=(
+    [violet]="#9d7cd8"       # the wall-hunt default
+    [gruvbox]="#d79921"
+    [gruvbox-red]="#cc241d"
+    [catppuccin]="#cba6f7"
+    [rose-pine]="#c4a7e7"
+    [dracula]="#bd93f9"
+    [nord]="#88c0d0"
+    [tokyo-night]="#7aa2f7"
+    [kanagawa]="#7e9cd8"
+    [everforest]="#a7c080"
+    [solarized]="#268bd2"
+    [crimson]="#e0455a"
+    [emerald]="#3ccf91"
+    [amber]="#f5a524"
+    [ocean]="#3fa7d6"
+)
+
+die() { echo "wall-hunt-palette: $*" >&2; exit 1; }
+
+current() {
+    local accent scheme type
+    accent=$(jq -r '.appearance.palette.accentColor // ""' "$CONFIG")
+    scheme=$(jq -r '.appearance.palette.namedScheme // ""' "$CONFIG")
+    type=$(jq -r '.appearance.palette.type // "auto"' "$CONFIG")
+    if [[ -n "$scheme" ]]; then
+        echo "named scheme: $scheme (not Material; run any palette to switch to Material)"
+    elif [[ -n "$accent" ]]; then
+        local name=""
+        for k in "${!PRESETS[@]}"; do
+            [[ "${PRESETS[$k],,}" == "${accent,,}" ]] && name=" ($k)"
+        done
+        echo "seed colour: $accent$name, type: $type"
+    else
+        echo "colours from the wallpaper, type: $type"
+    fi
+}
+
+list() {
+    local k
+    for k in $(printf '%s\n' "${!PRESETS[@]}" | sort); do
+        local hex="${PRESETS[$k]#\#}"
+        printf '\e[48;2;%d;%d;%dm    \e[0m  %-12s #%s\n' "0x${hex:0:2}" "0x${hex:2:2}" "0x${hex:4:2}" "$k" "$hex"
+    done
+    echo "      wallpaper    colours from the current wallpaper"
+}
+
+[[ -x "$SWITCHWALL" ]] || die "Illogical Impulse not found ($SWITCHWALL); set II_DIR"
+[[ -f "$CONFIG" ]] || die "no $CONFIG"
+
+type_args=()
+while [[ $# -gt 0 && "$1" == --* ]]; do
+    case "$1" in
+        --type) [[ $# -ge 2 ]] || die "--type needs a value"; type_args=(--type "$2"); shift 2 ;;
+        -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) die "unknown option $1" ;;
+    esac
+done
+
+if [[ $# -eq 0 ]]; then
+    current
+    exit 0
+fi
+
+choice="$1"
+case "$choice" in
+    list) list; exit 0 ;;
+    wallpaper)
+        wall=$(jq -r '.background.wallpaperPath // ""' "$CONFIG")
+        [[ -n "$wall" && -f "$wall" ]] || die "no current wallpaper in $CONFIG"
+        # --image with --noswitch only regenerates colours: the wallpaper
+        # (and a running scene) is left alone.
+        "$SWITCHWALL" --scheme-name clear --color clear "${type_args[@]}" --noswitch --image "$wall"
+        ;;
+    *)
+        if [[ -n "${PRESETS[$choice]:-}" ]]; then
+            hex="${PRESETS[$choice]}"
+        elif [[ "$choice" =~ ^#?[A-Fa-f0-9]{6}$ ]]; then
+            hex="#${choice#\#}"
+        else
+            die "unknown palette '$choice' (see: wall-hunt-palette list)"
+        fi
+        "$SWITCHWALL" --scheme-name clear --color "$hex" "${type_args[@]}" --noswitch
+        ;;
+esac
+current
