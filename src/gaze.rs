@@ -58,7 +58,7 @@ impl Default for Config {
         Config {
             enabled: true,
             classes: vec!["kitty".into()],
-            idle: 0.0,
+            idle: 0.001,
             look_at: Target::LastLine,
             pupil: 1.0,
             poll: 0.25,

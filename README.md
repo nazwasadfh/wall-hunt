@@ -204,10 +204,10 @@ On Hyprland, the eye knows when you are in a terminal:
 - The eye looks at the end of the last line of text in the terminal: the
   prompt, or the newest output of a running command. It follows the text as
   it moves, whatever the window's size, position and font size.
-- By default it keeps looking there even while you move the mouse. Set
-  `idle` to a number of seconds to share: the mouse then takes the eye back
-  while it moves, and the eye returns to the terminal once the mouse has
-  been still that long.
+- While you move the mouse the eye follows it, and the moment the mouse
+  stops it goes back to the terminal. `idle` sets how long the mouse must
+  be still first; `0` keeps the eye on the terminal even while the mouse
+  moves.
 - If the terminal is on another monitor, the eye looks toward it.
 
 Settings are in `~/.config/wall-hunt/config.toml`, section `[terminal]`.
@@ -219,7 +219,7 @@ changes apply to the running wallpaper.
 | --- | --- | --- |
 | `enabled` | `true` | `false` turns the feature off |
 | `classes` | `["kitty"]` | window classes that count as terminals, as `hyprctl activewindow` shows them |
-| `idle` | `0` | seconds the mouse must stay still before the eye turns to the terminal; `0`: while a terminal has focus the eye always looks at it, and the cursor only gets its attention in other windows |
+| `idle` | `0.001` | seconds the mouse must stay still before the eye turns to the terminal; `0`: while a terminal has focus the eye always looks at it, and the cursor only gets its attention in other windows |
 | `look_at` | `"last_line"` | `"last_line"`: end of the lowest line with text; `"cursor"`: kitty's text cursor; `"window"`: the lower left part of the window |
 | `pupil` | `1.0` | how much wider the pupil gets while a terminal has focus: `0` none, `2` very wide |
 | `poll` | `0.25` | seconds between checks of the focused window |
