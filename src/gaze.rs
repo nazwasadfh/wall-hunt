@@ -8,7 +8,7 @@
 //! a socket) it falls back to the lower left part of the window.
 //!
 //! While a password is being typed in the focused terminal (sudo, su,
-//! passwd, ssh, ...), the eye shuts: it does not peek. See `password_prompt`.
+//! passwd, ssh, ...), the eye looks the other way: it does not peek. See `password_prompt`.
 //!
 //! Settings live in `$XDG_CONFIG_HOME/wall-hunt/config.toml`, section
 //! `[terminal]`, and are read again whenever that file changes.
@@ -56,8 +56,8 @@ pub struct Config {
     /// kitty's remote control socket. `{pid}` is replaced with the pid of
     /// the focused kitty; a relative path is taken from $XDG_RUNTIME_DIR.
     pub kitty_socket: String,
-    /// Shut the eye while the focused terminal asks for a password.
-    pub close_on_password: bool,
+    /// Look away from the focused terminal while it asks for a password.
+    pub look_away_on_password: bool,
 }
 
 impl Default for Config {
@@ -70,7 +70,7 @@ impl Default for Config {
             pupil: 1.0,
             poll: 0.25,
             kitty_socket: "kitty-{pid}".into(),
-            close_on_password: true,
+            look_away_on_password: true,
         }
     }
 }
@@ -101,8 +101,8 @@ pub struct Spot {
     pub idle: f32,
     /// Pupil widening, from `Config::pupil`.
     pub dilate: f32,
-    /// The terminal is asking for a password: the eye shuts.
-    pub shut: bool,
+    /// The terminal is asking for a password: the eye looks away from it.
+    pub away: bool,
 }
 
 #[derive(Default)]
@@ -209,14 +209,14 @@ fn find(hypr: &Path, cfg: &Config, warned_kitty: &mut bool) -> Option<Spot> {
             }
         }
     };
-    let shut = cfg.close_on_password && {
+    let away = cfg.look_away_on_password && {
         // Without kitty's word on which window has focus, every shell of the
         // terminal counts.
         let pids = inner.map_or_else(|| children(win.pid), |p| vec![p]);
         let procs = processes();
         pids.iter().any(|&p| password_prompt(p, &procs))
     };
-    Some(Spot { at, idle: cfg.idle.max(0.0), dilate: cfg.pupil.clamp(0.0, 2.0), shut })
+    Some(Spot { at, idle: cfg.idle.max(0.0), dilate: cfg.pupil.clamp(0.0, 2.0), away })
 }
 
 // ------------------------------------------------------------ password ----
@@ -226,7 +226,7 @@ fn find(hypr: &Path, cfg: &Config, warned_kitty: &mut bool) -> Option<Spot> {
 /// mode as a shell's line editor, so it has to be recognised by name. Not
 /// here: programs that ask in line mode anyway, and also leave line mode
 /// for other reasons (ssh in a session, psql at its prompt), which would
-/// shut the eye for no password.
+/// turn the eye away for no password.
 const ASKERS: &[&str] = &["sudo", "sudo-rs", "su", "su-rs", "doas", "login", "pinentry-curses", "pinentry-tty"];
 
 /// Whether the terminal of process `pid` (a shell in it) is waiting for a

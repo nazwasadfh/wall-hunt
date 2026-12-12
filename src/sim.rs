@@ -27,8 +27,9 @@ pub struct Gaze {
     pub look: bool,
     /// How much wider the pupil gets, 0 = not at all, 1 = default.
     pub dilate: f32,
-    /// A password is being typed: eyes shut and stay shut.
-    pub shut: bool,
+    /// A password is being typed at `at`: eyes look the other way, whether
+    /// or not `look` is set.
+    pub away: bool,
 }
 
 pub struct World {
@@ -45,8 +46,6 @@ pub struct World {
     presence: f32,
     /// Extra pupil width while a terminal has focus, eased.
     dilate: f32,
-    /// How far eyes are shut for a password, 0 to 1, eased.
-    shut: f32,
     flash: f32,
     /// `flash` as drawn: it rises over a few frames instead of jumping in
     /// one, which in the dark corners read as a painful strobe.
@@ -313,8 +312,6 @@ struct EyeRt {
     pupil: f32,
     next_blink: f32,
     blink_age: f32,
-    /// How far the lids are shut for a password, 0 to 1.
-    shut: f32,
     /// Strokes of `pupil_text` in font units, centred, and their radius.
     text: Vec<Vec<[f32; 2]>>,
     text_radius: f32,
@@ -328,7 +325,7 @@ impl EyeRt {
         let next_blink = rng.range(cfg.blink[0], cfg.blink[1].max(cfg.blink[0]));
         let (text, text_radius) = crate::font::block(&cfg.pupil_text);
         let text_radius = text_radius.max(1.0);
-        EyeRt { cfg, rng, look: Vec2::ZERO, pupil: 0.6, next_blink, blink_age: BLINK_TIME, shut: 0.0, text, text_radius }
+        EyeRt { cfg, rng, look: Vec2::ZERO, pupil: 0.6, next_blink, blink_age: BLINK_TIME, text, text_radius }
     }
 
     fn update(&mut self, w: &Ctx, dt: f32) {
@@ -340,7 +337,11 @@ impl EyeRt {
         } else {
             Vec2::splat(self.cfg.size * 2.5)
         };
-        let goal = if let (true, Some(g)) = (w.eye_tracking, w.gaze) {
+        let goal = if let Some(a) = w.away {
+            // A password is being typed there: look the other way, as far
+            // as the eye turns, and up if the terminal is right behind it.
+            -(a - c).normalize_or(vec2(0.0, 1.0))
+        } else if let (true, Some(g)) = (w.eye_tracking, w.gaze) {
             // A terminal: looked at straight, wherever the cursor is.
             ((g - c) / reach).clamp_length_max(1.0)
         } else if w.eye_tracking && w.presence > 0.01 {
@@ -361,7 +362,6 @@ impl EyeRt {
         let pupil_goal = wide - near * (wide - 0.1) + w.dilate * 0.3;
         self.pupil += (pupil_goal - self.pupil) * (1.0 - (-dt * 3.0).exp());
 
-        self.shut = w.shut;
         self.blink_age += dt;
         if w.t >= self.next_blink {
             self.blink_age = 0.0;
@@ -385,7 +385,7 @@ impl EyeRt {
         }
         let b = (self.blink_age / BLINK_TIME).clamp(0.0, 1.0);
         // The lids part only once the eye has mostly grown in.
-        let open = (1.0 - (PI * b).sin().max(0.0).powf(0.6)) * smoothstep(0.45, 0.9, show) * (1.0 - self.shut);
+        let open = (1.0 - (PI * b).sin().max(0.0).powf(0.6)) * smoothstep(0.45, 0.9, show);
         // Overshoots on the way in and out: a hard pop rather than a fade.
         let size = self.cfg.size * (0.45 + 0.55 * show + 0.22 * (PI * show).sin());
         let ((top, top_len), (bottom, bottom_len)) = self.cfg.lash_sides();
@@ -1149,7 +1149,9 @@ struct Ctx<'a> {
     /// Point eyes look at instead of the cursor, in this layer's coordinates.
     gaze: Option<Vec2>,
     dilate: f32,
-    shut: f32,
+    /// Point eyes look away from (a password prompt), in this layer's
+    /// coordinates.
+    away: Option<Vec2>,
     click: bool,
     click_pos: Vec2,
     eye_tracking: bool,
@@ -1216,7 +1218,6 @@ impl World {
             mouse_vel: Vec2::ZERO,
             presence: 0.0,
             dilate: 0.0,
-            shut: 0.0,
             flash: 0.0,
             flash_s: 0.0,
             pulse: 0.0,
@@ -1291,10 +1292,6 @@ impl World {
         self.mouse_s += (self.mouse * self.presence - self.mouse_s) * (1.0 - (-dt * 2.5).exp());
         let d_goal = input.gaze.map_or(0.0, |g| g.dilate.max(0.0));
         self.dilate += (d_goal - self.dilate) * (1.0 - (-dt * 2.0).exp());
-        // Shuts like a blink, opens again slowly once the password is in.
-        let s_goal = if input.gaze.is_some_and(|g| g.shut) { 1.0 } else { 0.0 };
-        let rate = if s_goal > self.shut { 1.0 / (BLINK_TIME * 0.5) } else { 1.0 / 0.6 };
-        self.shut = (self.shut + (s_goal - self.shut).signum() * rate * dt).clamp(0.0, 1.0);
         self.flash *= (-dt * 9.0).exp();
 
         let click = input.click;
@@ -1327,7 +1324,7 @@ impl World {
             presence: self.presence,
             gaze: input.gaze.filter(|g| g.look).map(|g| g.at),
             dilate: self.dilate,
-            shut: smoothstep(0.0, 1.0, self.shut),
+            away: input.gaze.filter(|g| g.away).map(|g| g.at),
             click,
             click_pos: self.mouse,
             eye_tracking: it.eye_tracking,
@@ -1352,7 +1349,7 @@ impl World {
                     k: 1.0 - w.age / WAVE_LIFE,
                 })
                 .collect();
-            let lctx = Ctx { mouse: m, click_pos: m, gaze: ctx.gaze.map(|g| g - layer.off), waves: &hits, ..ctx };
+            let lctx = Ctx { mouse: m, click_pos: m, gaze: ctx.gaze.map(|g| g - layer.off), away: ctx.away.map(|a| a - layer.off), waves: &hits, ..ctx };
             for item in &mut layer.items {
                 match item {
                     Item::Skull(s) => s.update(&lctx, dt),

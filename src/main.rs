@@ -26,7 +26,7 @@ USAGE:
   wall-hunt pack <scene.toml> [out.lwall]
   wall-hunt unpack <scene.lwall> [out.toml]
   wall-hunt info <scene.lwall|scene.toml>
-  wall-hunt render <scene> <out.png> [--time SECONDS] [--size WxH] [--mouse X,Y] [--gaze X,Y] [--shut] [--click-at SECONDS] [--close-at SECONDS] [ACCENT]
+  wall-hunt render <scene> <out.png> [--time SECONDS] [--size WxH] [--mouse X,Y] [--gaze X,Y] [--look-away] [--click-at SECONDS] [--close-at SECONDS] [ACCENT]
 
 Preview keys: Esc/Q quit, F fullscreen, R regrow, Space pause.
 In preview and daemon mode, the scene file is reloaded when it changes.
@@ -194,15 +194,16 @@ fn render(args: &[String]) -> Result<()> {
     let gaze = match flag(args, "--gaze") {
         Some(s) => {
             let (a, b) = s.split_once(',').context("--gaze must be X,Y in canvas units")?;
-            Some(Gaze { at: vec2(a.parse()?, b.parse()?), look: true, dilate: 1.0, shut: false })
+            Some(Gaze { at: vec2(a.parse()?, b.parse()?), look: true, dilate: 1.0, away: false })
         }
         None => None,
     };
-    // As while a password is typed in a focused terminal.
-    let gaze = match (gaze, args.iter().any(|a| a == "--shut")) {
+    // As while a password is typed in a focused terminal: the eye looks
+    // away from the --gaze point (by default one below the eye).
+    let gaze = match (gaze, args.iter().any(|a| a == "--look-away")) {
         (g, false) => g,
-        (Some(g), true) => Some(Gaze { shut: true, ..g }),
-        (None, true) => Some(Gaze { shut: true, ..Gaze::default() }),
+        (Some(g), true) => Some(Gaze { away: true, ..g }),
+        (None, true) => Some(Gaze { at: vec2(0.0, 400.0), away: true, ..Gaze::default() }),
     };
     let click_at: Option<f32> = flag(args, "--click-at").map(str::parse).transpose()?;
     let close_at: Option<f32> = flag(args, "--close-at").map(str::parse).transpose()?;
