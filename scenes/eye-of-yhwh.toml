@@ -376,7 +376,9 @@ x = 0.0
 y = 20.0
 size = 215.0
 blink = [3.0, 8.0]
-lashes = false
+lashes = true
+lash_style = "thorns"
+lash_length = 1.0
 
 # Ambient storm in the distance. Clicks do not trigger it.
 [[layer.element]]

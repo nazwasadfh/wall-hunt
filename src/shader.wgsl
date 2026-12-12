@@ -563,6 +563,35 @@ fn sd_almond(q: vec2<f32>, up: f32, lo: f32) -> f32 {
     return max(du, dl);
 }
 
+// Aggressive lashes: sharp spikes that taper to a point and hook outward
+// like claws, long and uneven on the upper lid, short on the lower one.
+// `outer` is the distance outside the lid skin. Returns (coverage, how far
+// along the spike, 0 base .. 1 tip).
+fn thorns(q: vec2<f32>, outer: f32, px: f32, length_k: f32, seed: f32) -> vec2<f32> {
+    if (outer < -0.01) { return vec2(0.0); }
+    let upper = q.y < 0.0;
+    let n = select(8.0, 11.0, upper);
+    // Smooth sign of x: the sweep grows toward the corners, none in the middle.
+    let sx = clamp(q.x * 3.0, -1.0, 1.0);
+    let h = max(outer, 0.0);
+    // Bend outward with distance from the lid, more and more: a hook.
+    let t = (q.x + h * (0.8 * q.x + sx * h * 1.6)) * n + select(0.5, 0.0, upper);
+    let id = floor(t);
+    let r = hash21(vec2(id + select(31.0, 0.0, upper), seed));
+    // Uneven: mostly mid length, now and then a long one.
+    var len = 0.12 + 0.2 * r + select(0.0, 0.14, r > 0.82);
+    len *= select(0.4, 1.0, upper) * length_k * (1.0 - 0.7 * q.x * q.x);
+    let k = h / max(len, 1e-3);
+    if (k >= 1.0) { return vec2(0.0); }
+    // Wide at the base, so the spikes stand shoulder to shoulder, and a
+    // straight taper to a needle point.
+    let w = 0.4 * pow(1.0 - k, 1.25);
+    let aa = px * n * 1.3;
+    let f = abs(fract(t) - 0.5);
+    let cov = smoothstep(w + aa, w - aa, f) * smoothstep(-0.01, 0.005, outer);
+    return vec2(cov, k);
+}
+
 fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     let size = in.p0.x;
     let q = in.local / size;
@@ -573,16 +602,25 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     // Lettering replaces the pupil (drawn as separate KIND_GLYPH strokes).
     let has_text = in.p1.y > 0.5;
 
-    // Lid skin around the opening, and lashes above it.
+    // Lid skin around the opening, and lashes around it.
     let outer = sd_almond(q / 1.16, 0.62, 0.44) * 1.16;
-    let lash_zone = sd_almond(q / 1.22, 0.78, 0.2) * 1.22;
-    let lash_t = q.x * 15.0 + outer * outer * 40.0 * sign(q.x) + outer * 3.0 * q.x;
-    let lash_len = 0.16 * (1.0 - q.x * q.x) * (0.6 + 0.4 * hash21(vec2(floor(lash_t), in.seed)));
-    let lash_k = clamp(outer / max(lash_len, 1e-3), 0.0, 1.0);
-    let lash_w = 0.14 * (1.0 - lash_k);
-    let lash_aa = px * 15.0;
-    let lash = smoothstep(lash_w + lash_aa, lash_w - lash_aa, abs(fract(lash_t) - 0.5)) * step(0.0, outer)
-             * step(outer, lash_len) * step(q.y, 0.0) * step(lash_zone, 0.0) * in.p1.z;
+    let lash_style = in.p1.z;
+    var lash = 0.0;
+    var lash_k = 0.0;
+    if (lash_style > 1.5) {
+        let th = thorns(q, outer, px, in.p1.w, in.seed);
+        lash = th.x;
+        lash_k = th.y;
+    } else if (lash_style > 0.5) {
+        let lash_zone = sd_almond(q / 1.22, 0.78, 0.2) * 1.22;
+        let lash_t = q.x * 15.0 + outer * outer * 40.0 * sign(q.x) + outer * 3.0 * q.x;
+        let lash_len = 0.16 * in.p1.w * (1.0 - q.x * q.x) * (0.6 + 0.4 * hash21(vec2(floor(lash_t), in.seed)));
+        let k = clamp(outer / max(lash_len, 1e-3), 0.0, 1.0);
+        let lash_w = 0.14 * (1.0 - k);
+        let lash_aa = px * 15.0;
+        lash = smoothstep(lash_w + lash_aa, lash_w - lash_aa, abs(fract(lash_t) - 0.5)) * step(0.0, outer)
+             * step(outer, lash_len) * step(q.y, 0.0) * step(lash_zone, 0.0);
+    }
 
     let soft = max(px, in.style.x / size);
     let cov_skin = coverage(outer, soft);
@@ -660,7 +698,8 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     out = vec4(tint(out.rgb, 0.45), out.a);
     out = vec4(tint_vivid(out.rgb * (1.0 + 0.15 * iris_m * in_open * u.accent.w), iris_m * in_open, 1.3), out.a);
     // Lashes are light strokes against the dark background.
-    let lash_col = mix(u.paper.rgb, u.bg.rgb, in.style.y) * 0.9;
+    // Thorns dim toward their tips.
+    let lash_col = mix(u.paper.rgb, u.bg.rgb, in.style.y) * 0.9 * (1.0 - 0.45 * lash_k);
     let la = lash * (1.0 - cov_skin) * in.style.z;
     out = vec4(out.rgb + lash_col * la, out.a + la);
     return out;

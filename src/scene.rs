@@ -159,8 +159,22 @@ pub struct Eye {
     pub pupil_text: String,
     /// Size of that text relative to the space inside the iris.
     pub text_scale: f32,
-    /// Draw lashes above the upper lid.
+    /// Draw lashes around the lids.
     pub lashes: bool,
+    /// How they look.
+    pub lash_style: LashStyle,
+    /// Lash length multiplier, about 0.5..1.5.
+    pub lash_length: f32,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum LashStyle {
+    /// Many thin, soft strokes on the upper lid.
+    Fine,
+    /// Few sharp spikes that hook outward like claws, uneven in length, on
+    /// both lids.
+    Thorns,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -355,7 +369,7 @@ impl Default for Heart {
 
 impl Default for Eye {
     fn default() -> Self {
-        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0], pupil_text: String::new(), text_scale: 1.0, lashes: true }
+        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0], pupil_text: String::new(), text_scale: 1.0, lashes: true, lash_style: LashStyle::Fine, lash_length: 1.0 }
     }
 }
 
