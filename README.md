@@ -206,7 +206,7 @@ lines kitty needs.
 | `blink` | `[3, 8]` | seconds between blinks |
 | `lash_top`, `lash_top_length` | `"thorns"`, `1.0` | sharp spikes on the upper lid |
 | `lash_bottom`, `lash_bottom_length` | `"drips"`, `1.0` | ink drips under the lower lid |
-| `lash_accent` | `0.2` | a fifth of the lashes in the accent colour |
+| `lash_accent` | `0.4` | two in five lashes in the accent colour |
 | `lash_accent_shuffle` | `3.0` | which ones changes every 3 seconds, each at its own moment |
 | `lash_motion` | `1.0` | gentle sway; the drips run, break off and fall |
 | `look_range` | `[0.56, 0.25]` | the iris slides a little under the lids when it looks far aside |
