@@ -29,6 +29,9 @@ pub struct World {
     mouse_vel: Vec2,
     presence: f32,
     flash: f32,
+    /// `flash` as drawn: it rises over a few frames instead of jumping in
+    /// one, which in the dark corners read as a painful strobe.
+    flash_s: f32,
     /// 1 right after a shockwave click, decays to 0.
     pulse: f32,
     waves: Vec<WaveRt>,
@@ -1128,6 +1131,7 @@ impl World {
             mouse_vel: Vec2::ZERO,
             presence: 0.0,
             flash: 0.0,
+            flash_s: 0.0,
             pulse: 0.0,
             waves: Vec::new(),
             layers,
@@ -1275,6 +1279,7 @@ impl World {
             }
         }
         self.flash = self.flash.max(flash);
+        self.flash_s += (self.flash - self.flash_s) * (1.0 - (-dt * 18.0).exp());
     }
 
     pub fn emit(&self, aspect: f32, out: &mut Vec<Inst>) {
@@ -1373,7 +1378,7 @@ impl World {
             scale: height as f32 / 1080.0,
             time: self.t,
             mouse: self.mouse.into(),
-            flash: self.flash,
+            flash: self.flash_s,
             grain: s.grain,
             bg: c(s.background),
             paper: c(s.paper),

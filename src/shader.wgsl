@@ -747,6 +747,9 @@ fn shade_ring(in: VOut, px: f32) -> vec4<f32> {
     let ticks = in.p0.y;
     let tl = in.p0.z;
     let r = length(in.local);
+    // The ring quad is a square, but every style draws only within this
+    // band around the radius: skip the rest before the costly atan2.
+    if (r < radius - tl * 2.6 - 2.0 * px || r > radius + tl * 0.75 + 2.0 * px) { discard; }
     let a = atan2(in.local.y, in.local.x);
     let turn = a / (2.0 * PI) + 0.5;
     let idx = turn * ticks + in.p0.w;
@@ -830,7 +833,9 @@ fn shade_streak(in: VOut, px: f32) -> vec4<f32> {
 
 fn shade_bg(in: VOut) -> vec4<f32> {
     let uv = in.world / vec2(960.0, 540.0);
-    let n = fbm(in.world * 0.004 + vec2(u.time * 0.01, 0.0));
+    // One octave: the background is so dark that finer fbm octaves fall
+    // below one step of 8-bit colour, and this runs on every pixel.
+    let n = vnoise(in.world * 0.004 + vec2(u.time * 0.01, 0.0));
     var col = tint(u.bg.rgb * (0.7 + 0.6 * n), 1.0);
     // A faint pool of light that follows the cursor.
     let m = length(in.world - u.mouse) / 700.0;
@@ -846,7 +851,9 @@ fn shade_overlay(in: VOut) -> vec4<f32> {
     // in the dark corners, where one step of 8-bit colour is a large change.
     let g = hash21(floor(in.world * u.scale)) - 0.5;
     let dark = clamp(vig + max(-g, 0.0) * u.grain * 2.0, 0.0, 1.0);
-    let light = max(g, 0.0) * u.grain * 0.25 + u.flash * 0.35;
+    // The vignette dims the flash too: unvignetted, it lit the dark corners
+    // several times over in one frame.
+    let light = max(g, 0.0) * u.grain * 0.25 + u.flash * 0.35 * (1.0 - vig) * (1.0 - vig);
     return vec4(tint_with(vec3(light), u.accent2.rgb, 0.8), dark);
 }
 

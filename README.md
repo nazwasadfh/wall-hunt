@@ -7,9 +7,7 @@ the GPU. It runs as the desktop wallpaper on Wayland, and it plugs into the
 Illogical Impulse (end-4 dots) quickshell desktop like its own video
 wallpapers do.
 
-| Eye of YHWH | Eye of Revolt |
-| --- | --- |
-| ![Eye of YHWH](docs/eye-of-yhwh.jpg) | ![Eye of Revolt](docs/eye-of-revolt.jpg) |
+![Eye of YHWH](docs/eye-of-yhwh.jpg)
 
 Status: prototype, used daily on Hyprland.
 
@@ -29,7 +27,7 @@ Contents:
 
 ## Scenes
 
-Both scenes are in `scenes/`, as an editable TOML source and a packed
+The scene is in `scenes/`, as an editable TOML source and a packed
 `.lwall`.
 
 - **Eye of YHWH** (`eye-of-yhwh`): an engraved eye inside turning rings and
@@ -38,11 +36,8 @@ Both scenes are in `scenes/`, as an editable TOML source and a packed
   cursor is far away and narrows when it comes close. A click sends a
   shockwave: the eye blinks, its pupil snaps shut, and leaves tear off, fall
   and grow back.
-- **Eye of Revolt** (`eye-of-revolt`): the same scene with "Revolt Linux"
-  engraved in place of the pupil. The lettering follows the gaze, grows and
-  shrinks with the pupil, and hides under the lids when the eye blinks.
 
-Both scenes unfold when they start: the closed eye grows in and opens, the
+The scene unfolds when it starts: the closed eye grows in and opens, the
 rings swing out around it one after another, and the trees grow from their
 trunks to their tips. When the wallpaper is stopped or replaced, the scene
 folds away in about 1.5 seconds: the trees pull back tips first, the rings
