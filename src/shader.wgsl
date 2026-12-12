@@ -842,7 +842,9 @@ fn shade_bg(in: VOut) -> vec4<f32> {
 fn shade_overlay(in: VOut) -> vec4<f32> {
     let uv = in.world / vec2(960.0, 540.0);
     let vig = clamp(dot(uv * vec2(0.8, 1.0), uv * vec2(0.8, 1.0)) * 0.45 * u.misc.x, 0.0, 0.95);
-    let g = hash21(floor(in.world * u.scale) + fract(u.time * 13.7) * 91.0) - 0.5;
+    // Grain is fixed per pixel. Grain that changes each frame shows as flicker
+    // in the dark corners, where one step of 8-bit colour is a large change.
+    let g = hash21(floor(in.world * u.scale)) - 0.5;
     let dark = clamp(vig + max(-g, 0.0) * u.grain * 2.0, 0.0, 1.0);
     let light = max(g, 0.0) * u.grain * 0.25 + u.flash * 0.35;
     return vec4(tint_with(vec3(light), u.accent2.rgb, 0.8), dark);
