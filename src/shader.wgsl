@@ -592,28 +592,31 @@ fn thorns(q: vec2<f32>, outer: f32, px: f32, length_k: f32, seed: f32) -> vec2<f
     return vec2(cov, k);
 }
 
-// Modern lashes: a symmetric fan of straight strokes, one width, round ends,
-// rays from a point below the eye. They start just off the lid and get
-// gently shorter toward the corners. Returns (coverage, 0) so they do not dim.
+// Modern lashes: straight strokes of one width with round ends, evenly
+// spaced along the upper lid and slanted: nearly parallel diagonals on each
+// half (\\\\ on the left, //// on the right), with no upright one in the
+// middle. Symmetric, no randomness. Returns (coverage, 0) so they do not dim.
 fn modern_lashes(q: vec2<f32>, outer: f32, px: f32, length_k: f32) -> vec2<f32> {
-    if (q.y > 0.05 || outer < -0.02) { return vec2(0.0); }
-    let c = vec2(0.0, 0.55);
-    let rel = q - c;
-    let r = length(rel);
-    let a = atan2(rel.x, -rel.y);
-    let m = 6.0;
-    let step_a = 0.165;
-    let id = clamp(round(a / step_a), -m, m);
-    let da = a - id * step_a;
-    let perp = r * sin(da);
-    let side = abs(id) / m;
-    let len = 0.15 * length_k * (0.5 + 0.5 * cos(side * 1.5707963));
-    let gap = 0.012;
-    let along = outer - (gap + len * 0.5);
+    if (q.y > 0.1 || outer < -0.02) { return vec2(0.0); }
+    // The upper arc of the lid skin (see sd_almond, scaled by 1.16).
+    let ku = (1.0 - 0.62 * 0.62) / (2.0 * 0.62);
+    let center = vec2(0.0, ku * 1.16);
+    let radius = (ku + 0.62) * 1.16;
+    let th_max = 0.88;
     let w = 0.0085;
-    let d = length(vec2(perp, max(abs(along) - len * 0.5, 0.0))) - w;
-    let cov = smoothstep(px, -px, d) * step(abs(da), step_a * 0.5 + 0.01);
-    return vec2(cov, 0.0);
+    var d = 1e9;
+    for (var i = 0; i < 12; i++) {
+        let s = (f32(i) - 5.5) / 5.5;
+        let th = s * th_max;
+        let n = vec2(sin(th), -cos(th));
+        // Mostly one slant per half, only a little of the lid's curve.
+        let ang = sign(s) * 0.62 + th * 0.45;
+        let dir = vec2(sin(ang), -cos(ang));
+        let len = 0.15 * length_k * (0.6 + 0.4 * cos(abs(s) * 1.5707963));
+        let a = center + n * (radius + 0.012);
+        d = min(d, sd_segment(q, a, a + dir * len) - w);
+    }
+    return vec2(smoothstep(px, -px, d), 0.0);
 }
 
 fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {

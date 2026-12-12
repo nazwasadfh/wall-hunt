@@ -14,7 +14,7 @@ enabled = true
 classes = ["kitty"]
 
 # Seconds the mouse must stay still before the eye leaves the cursor.
-idle = 0.5
+idle = 0.1
 
 # Where to look:
 #   "last_line"  the end of the lowest line with text (kitty, see below)
