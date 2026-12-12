@@ -211,7 +211,7 @@ lines kitty needs.
 | `lash_motion` | `1.0` | gentle sway; the drips run, break off and fall |
 | `look_range` | `[0.56, 0.25]` | the iris slides a little under the lids when it looks far aside |
 | `look_reach` | `560` | the eye turns all the way only at the screen edge |
-| `pupil_max` | `0.7` | pupil size with the cursor far away (default `0.9`); it narrows as the cursor comes close |
+| `pupil_max` | `0.5` | pupil size with the cursor far away (default `0.9`); it narrows as the cursor comes close |
 
 Every scene key and its default (what a scene gets when it leaves a key
 out) is in [`src/scene.rs`](src/scene.rs); the eye's keys are listed under
