@@ -175,6 +175,9 @@ pub enum LashStyle {
     /// Few sharp spikes that hook outward like claws, uneven in length, on
     /// both lids.
     Thorns,
+    /// Clean, evenly spaced straight strokes of one width with round ends,
+    /// fanning out from the upper lid. Symmetric, no randomness.
+    Modern,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

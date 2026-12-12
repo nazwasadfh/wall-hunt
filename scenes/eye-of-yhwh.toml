@@ -377,7 +377,7 @@ y = 20.0
 size = 215.0
 blink = [3.0, 8.0]
 lashes = true
-lash_style = "thorns"
+lash_style = "modern"
 lash_length = 1.0
 
 # Ambient storm in the distance. Clicks do not trigger it.

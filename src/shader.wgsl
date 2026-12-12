@@ -592,6 +592,30 @@ fn thorns(q: vec2<f32>, outer: f32, px: f32, length_k: f32, seed: f32) -> vec2<f
     return vec2(cov, k);
 }
 
+// Modern lashes: a symmetric fan of straight strokes, one width, round ends,
+// rays from a point below the eye. They start just off the lid and get
+// gently shorter toward the corners. Returns (coverage, 0) so they do not dim.
+fn modern_lashes(q: vec2<f32>, outer: f32, px: f32, length_k: f32) -> vec2<f32> {
+    if (q.y > 0.05 || outer < -0.02) { return vec2(0.0); }
+    let c = vec2(0.0, 0.55);
+    let rel = q - c;
+    let r = length(rel);
+    let a = atan2(rel.x, -rel.y);
+    let m = 6.0;
+    let step_a = 0.165;
+    let id = clamp(round(a / step_a), -m, m);
+    let da = a - id * step_a;
+    let perp = r * sin(da);
+    let side = abs(id) / m;
+    let len = 0.15 * length_k * (0.5 + 0.5 * cos(side * 1.5707963));
+    let gap = 0.012;
+    let along = outer - (gap + len * 0.5);
+    let w = 0.0085;
+    let d = length(vec2(perp, max(abs(along) - len * 0.5, 0.0))) - w;
+    let cov = smoothstep(px, -px, d) * step(abs(da), step_a * 0.5 + 0.01);
+    return vec2(cov, 0.0);
+}
+
 fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     let size = in.p0.x;
     let q = in.local / size;
@@ -607,7 +631,11 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     let lash_style = in.p1.z;
     var lash = 0.0;
     var lash_k = 0.0;
-    if (lash_style > 1.5) {
+    if (lash_style > 2.5) {
+        let m = modern_lashes(q, outer, px, in.p1.w);
+        lash = m.x;
+        lash_k = m.y;
+    } else if (lash_style > 1.5) {
         let th = thorns(q, outer, px, in.p1.w, in.seed);
         lash = th.x;
         lash_k = th.y;

@@ -369,19 +369,20 @@ impl EyeRt {
         let open = (1.0 - (PI * b).sin().max(0.0).powf(0.6)) * smoothstep(0.45, 0.9, show);
         // Overshoots on the way in and out: a hard pop rather than a fade.
         let size = self.cfg.size * (0.45 + 0.55 * show + 0.22 * (PI * show).sin());
-        let thorns = self.cfg.lashes && self.cfg.lash_style == LashStyle::Thorns;
-        // 0 none, 1 fine, 2 thorns, as the shader expects.
+        let tall = self.cfg.lashes && self.cfg.lash_style != LashStyle::Fine;
+        // 0 none, 1 fine, 2 thorns, 3 modern, as the shader expects.
         let lashes = match (self.cfg.lashes, self.cfg.lash_style) {
             (false, _) => 0.0,
             (true, LashStyle::Fine) => 1.0,
             (true, LashStyle::Thorns) => 2.0,
+            (true, LashStyle::Modern) => 3.0,
         };
         o.push(
             KIND_EYE,
             vec2(self.cfg.x, self.cfg.y),
             dir(self.cfg.rotation.to_radians()),
-            // Thorns reach far above the lid.
-            vec2(size * 1.3, size * if thorns { 0.8 + 0.42 * self.cfg.lash_length.max(0.0) } else { 0.85 })
+            // Thorns and modern lashes reach far above the lid.
+            vec2(size * 1.3, size * if tall { 0.8 + 0.42 * self.cfg.lash_length.max(0.0) } else { 0.85 })
                 + Vec2::splat(o.blur + 2.0),
             self.cfg.seed as f32 * 0.37,
             [size, open, self.look.x, self.look.y],
