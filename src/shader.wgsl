@@ -679,9 +679,15 @@ fn drips(q: vec2<f32>, px: f32, length_k: f32, seed: f32, upper: bool, motion: f
         let x = mix(-0.74, 0.74, (f32(i) + 0.5) / 9.0) + (r - 0.5) * 0.07;
         let y0 = sqrt(max(radius * radius - x * x, 0.0)) - kl * 1.16 - 0.012;
         let full = length_k * (0.1 + 0.2 * r2) * (1.0 - 0.6 * x * x);
-        // Grow, break off, fall; static (fully grown) without motion.
+        // Grow until the drop breaks off, then pull back as smoothly to where
+        // it started, so the cycle has no jump; fully grown without motion.
         let p = fract(u.time * motion * (0.05 + 0.05 * r) + r * 3.1);
-        let grow = select(1.0, smoothstep(0.0, 0.8, p), motion > 0.001);
+        let brk = 0.72;
+        let grow = select(
+            1.0,
+            select(1.0 - smoothstep(brk, 1.0, p), smoothstep(0.0, brk, p), p < brk),
+            motion > 0.001,
+        );
         let len = full * (0.35 + 0.65 * grow);
         let tip = vec2(x, y0 + len);
         let bulb = 0.022 + 0.018 * r2 * length_k;
@@ -693,11 +699,12 @@ fn drips(q: vec2<f32>, px: f32, length_k: f32, seed: f32, upper: bool, motion: f
         let drop_r = bulb * (0.6 + 0.4 * grow);
         let db = length(qm - tip - vec2(0.0, drop_r * 0.6)) - drop_r;
         var di = smin(stem, db, 0.03);
-        // After it breaks off, the drop falls and shrinks away.
-        if (motion > 0.001 && p > 0.8) {
-            let f = (p - 0.8) / 0.2;
-            let fall = tip + vec2(0.0, drop_r + f * f * 0.45);
-            di = min(di, length(qm - fall) - drop_r * (1.0 - f));
+        // After it breaks off, the full drop falls from where it hung and
+        // shrinks away, while the one still on the streak starts small again.
+        if (motion > 0.001 && p > brk) {
+            let f = (p - brk) / (1.0 - brk);
+            let fall = vec2(x, y0 + full + bulb * 0.6 + f * f * 0.5);
+            di = min(di, length(qm - fall) - bulb * (1.0 - f));
         }
         if (di < d) {
             d = di;
