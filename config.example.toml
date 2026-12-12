@@ -14,7 +14,8 @@ enabled = true
 classes = ["kitty"]
 
 # Seconds the mouse must stay still before the eye leaves the cursor.
-idle = 0.1
+# 0: while a terminal has focus, the eye always looks at it.
+idle = 0.0
 
 # Where to look:
 #   "last_line"  the end of the lowest line with text (kitty, see below)

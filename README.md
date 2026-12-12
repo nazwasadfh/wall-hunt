@@ -35,7 +35,7 @@ The scene is in `scenes/`, as an editable TOML source and a packed
   hoops, in a nest of roots and leafy branches, with an occasional distant
   storm. The eye follows the cursor and blinks. Its pupil widens when the
   cursor is far away and narrows when it comes close. When you work in a
-  terminal and leave the mouse alone, the eye reads along: it looks at the
+  terminal, the eye reads along: it looks at the
   last line of text, with a wide pupil (see [Terminal gaze](#terminal-gaze)).
   A click sends a shockwave: the eye blinks, its pupil snaps shut, and
   leaves tear off, fall and grow back.
@@ -201,11 +201,13 @@ wall-hunt daemon scene.lwall --accent-from-ii --accent-strength 0.6
 On Hyprland, the eye knows when you are in a terminal:
 
 - While a terminal window has focus, the pupil widens.
-- When the mouse has also been still for a moment (0.1 s), the eye leaves the
-  cursor and looks at the end of the last line of text in the terminal: the
+- The eye looks at the end of the last line of text in the terminal: the
   prompt, or the newest output of a running command. It follows the text as
   it moves, whatever the window's size, position and font size.
-- Move the mouse and the eye goes back to the cursor at once.
+- By default it keeps looking there even while you move the mouse. Set
+  `idle` to a number of seconds to share: the mouse then takes the eye back
+  while it moves, and the eye returns to the terminal once the mouse has
+  been still that long.
 - If the terminal is on another monitor, the eye looks toward it.
 
 Settings are in `~/.config/wall-hunt/config.toml`, section `[terminal]`.
@@ -217,7 +219,7 @@ changes apply to the running wallpaper.
 | --- | --- | --- |
 | `enabled` | `true` | `false` turns the feature off |
 | `classes` | `["kitty"]` | window classes that count as terminals, as `hyprctl activewindow` shows them |
-| `idle` | `0.1` | seconds the mouse must stay still before the eye turns to the terminal |
+| `idle` | `0` | seconds the mouse must stay still before the eye turns to the terminal; `0`: while a terminal has focus the eye always looks at it, and the cursor only gets its attention in other windows |
 | `look_at` | `"last_line"` | `"last_line"`: end of the lowest line with text; `"cursor"`: kitty's text cursor; `"window"`: the lower left part of the window |
 | `pupil` | `1.0` | how much wider the pupil gets while a terminal has focus: `0` none, `2` very wide |
 | `poll` | `0.25` | seconds between checks of the focused window |
