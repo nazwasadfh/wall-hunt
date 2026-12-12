@@ -741,7 +741,9 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     // Lid skin around the opening, and lashes around it.
     let outer = sd_almond(q / 1.16, 0.62, 0.44) * 1.16;
     // Unpack the lid styles and lengths (see EyeRt::emit).
-    let styles = in.p1.z;
+    // Packed above the styles: how often accents move, in tenths of a second.
+    let shuffle = floor(in.p1.z / 64.0 + 0.001) / 10.0;
+    let styles = in.p1.z - floor(in.p1.z / 64.0 + 0.001) * 64.0;
     let style_bottom = floor(styles / 8.0 + 0.01);
     let style_top = styles - style_bottom * 8.0;
     let len_top = floor(in.p1.w) / 1000.0;
@@ -751,8 +753,19 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     let top_wins = lt.x >= lb.x;
     let lash = max(lt.x, lb.x);
     let lash_k = select(lb.y, lt.y, top_wins);
-    // Some lashes, picked at random, carry the accent colour.
-    let lash_hot = step(select(lb.z, lt.z, top_wins), lash_accent) * step(0.0001, lash_accent);
+    // Some lashes, picked at random, carry the accent colour. With shuffle,
+    // each lash draws again every `shuffle` seconds, at its own moment, and
+    // fades between the two.
+    let lash_r = select(lb.z, lt.z, top_wins);
+    var lash_hot = step(lash_r, lash_accent);
+    if (shuffle > 0.0) {
+        let ph = u.time / shuffle + lash_r * 13.7;
+        let cyc = floor(ph);
+        let now = step(hash21(vec2(lash_r * 91.3, cyc)), lash_accent);
+        let next = step(hash21(vec2(lash_r * 91.3, cyc + 1.0)), lash_accent);
+        lash_hot = mix(now, next, smoothstep(0.75, 1.0, fract(ph)));
+    }
+    lash_hot *= step(0.0001, lash_accent);
 
     let soft = max(px, in.style.x / size);
     let cov_skin = coverage(outer, soft);

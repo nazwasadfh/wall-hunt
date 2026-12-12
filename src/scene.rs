@@ -176,6 +176,9 @@ pub struct Eye {
     /// Share of lashes, picked at random, drawn brighter in the accent
     /// colour: 0 none, 0.2 about every fifth, 1 all.
     pub lash_accent: f32,
+    /// Seconds between changes of which lashes are accented; each lash
+    /// changes at its own moment, with a fade. 0: always the same ones.
+    pub lash_accent_shuffle: f32,
     /// How much the lashes sway, as in a slow breeze: 0 still, 1 default,
     /// up to about 3.
     pub lash_motion: f32,
@@ -433,7 +436,7 @@ impl Default for Heart {
 
 impl Default for Eye {
     fn default() -> Self {
-        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0], pupil_text: String::new(), text_scale: 1.0, lashes: true, lash_style: LashStyle::Fine, lash_length: 1.0, lash_top: None, lash_bottom: None, lash_top_length: None, lash_bottom_length: None, lash_accent: 0.0, lash_motion: 0.0, look_range: [0.45, 0.16], look_reach: 0.0 }
+        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0], pupil_text: String::new(), text_scale: 1.0, lashes: true, lash_style: LashStyle::Fine, lash_length: 1.0, lash_top: None, lash_bottom: None, lash_top_length: None, lash_bottom_length: None, lash_accent: 0.0, lash_accent_shuffle: 0.0, lash_motion: 0.0, look_range: [0.45, 0.16], look_reach: 0.0 }
     }
 }
 

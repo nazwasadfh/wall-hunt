@@ -390,7 +390,10 @@ impl EyeRt {
         };
         // Packed for the shader: style codes top + 8 * bottom, and lengths
         // as top in thousandths plus bottom / 4 in the fraction.
-        let styles = code(top) + 8.0 * code(bottom);
+        let styles = code(top)
+            + 8.0 * code(bottom)
+            // How often accents move, in tenths of a second, above the styles.
+            + 64.0 * (self.cfg.lash_accent_shuffle.clamp(0.0, 600.0) * 10.0).round();
         let (top_len, bottom_len) = (top_len.min(4.0), bottom_len.min(3.9));
         let lengths = (top_len * 1000.0).round() + bottom_len / 4.0;
         // Room for the lashes: thorns and modern ones reach far off the lid.

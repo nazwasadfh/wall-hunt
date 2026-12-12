@@ -18,6 +18,7 @@ Contents:
 - [Build and install](#build-and-install)
 - [Commands](#commands)
 - [Run as the wallpaper](#run-as-the-wallpaper)
+- [Default configuration](#default-configuration)
 - [Colour accents](#colour-accents)
 - [Terminal gaze](#terminal-gaze)
 - [Pause over IPC](#pause-over-ipc)
@@ -162,6 +163,58 @@ Many panels change brightness slightly with the refresh rate, so the whole
 screen flickers, most visibly in the dark corners. On Hyprland, set
 `misc:vrr = 2`: VRR then turns on only for fullscreen windows, such as
 games.
+
+## Default configuration
+
+What you get out of the box, and where each part is set.
+
+**The daemon,** as the Illogical Impulse integration starts it
+(`switchwall.sh`):
+
+```sh
+wall-hunt daemon ~/.local/revolt-os/wallpapers-live/eye-of-yhwh.lwall \
+    --fps 30 --ipc "$XDG_RUNTIME_DIR/mpvpaper-wall-hunt.sock" --accent-from-ii --replace
+```
+
+30 fps (the scene asks for 60; `WALL_HUNT_FPS` changes it), accents from the
+shell theme, and the IPC socket that the shell's pause controls use.
+
+**Settings file,** `~/.config/wall-hunt/config.toml`. Every key is optional;
+these are the defaults, used when the file or a key is missing. The daemon
+reads the file again whenever it changes.
+
+```toml
+[terminal]
+enabled = true            # turn the eye to a focused terminal
+classes = ["kitty"]       # windows that count as terminals
+idle = 0.0                # 0: always look at the focused terminal; 0.001: follow the moving mouse
+look_at = "last_line"     # "last_line", "cursor" or "window"
+pupil = 1.0               # pupil widening while a terminal has focus, 0..2
+poll = 0.25               # seconds between checks
+kitty_socket = "kitty-{pid}"
+```
+
+See [Terminal gaze](#terminal-gaze) for what each one does, and for the two
+lines kitty needs.
+
+**The eye in Eye of YHWH,** in `scenes/eye-of-yhwh.toml` (edit it, then
+`wall-hunt pack` it into the live folder):
+
+| Key | Value | Meaning |
+| --- | --- | --- |
+| `size` | `215` | half width in canvas pixels |
+| `blink` | `[3, 8]` | seconds between blinks |
+| `lash_top`, `lash_top_length` | `"thorns"`, `1.0` | sharp spikes on the upper lid |
+| `lash_bottom`, `lash_bottom_length` | `"drips"`, `1.0` | ink drips under the lower lid |
+| `lash_accent` | `0.2` | a fifth of the lashes in the accent colour |
+| `lash_accent_shuffle` | `3.0` | which ones changes every 3 seconds, each at its own moment |
+| `lash_motion` | `1.0` | gentle sway; the drips run, break off and fall |
+| `look_range` | `[0.56, 0.25]` | the iris slides a little under the lids when it looks far aside |
+| `look_reach` | `560` | the eye turns all the way only at the screen edge |
+
+Every scene key and its default (what a scene gets when it leaves a key
+out) is in [`src/scene.rs`](src/scene.rs); the eye's keys are listed under
+[Make your own scene](#make-your-own-scene).
 
 ## Colour accents
 
@@ -481,7 +534,7 @@ hold elements:
 
 | Element | What it draws | Mouse reaction |
 | --- | --- | --- |
-| `eye` | engraved eye with lids, lashes and iris. Lashes per lid: `lash_top` and `lash_bottom` are `none`, `fine` (thin soft strokes), `thorns` (sharp spikes hooking outward), `modern` (straight strokes of one width, slanted outward) or `drips` (ink running off the lid in streaks that end in a drop, like tears; with `lash_motion` they grow, drip and start again; meant for the lower lid), sized by `lash_top_length` and `lash_bottom_length`; `lash_accent` draws that share of lashes, picked at random, in the accent colour (0..1); `lash_motion` makes them sway (0 still, 1 default). The older `lashes`, `lash_style` and `lash_length` still work. `look_range` sets how far the iris travels (default `[0.45, 0.16]`; larger lets it slide partly under the lids); `look_reach` sets how far the cursor must be for the eye to turn all the way (default `0`: 2.5 eye sizes, about a quarter screen; `560` spreads the motion over the whole screen). `pupil_text` engraves text in place of the pupil (one word per line, or one line per `\n`), `text_scale` sizes it | follows the cursor; the pupil (or text) is wide when the cursor is far and narrow when it is close; blinks on click; turns to a focused terminal ([Terminal gaze](#terminal-gaze)) |
+| `eye` | engraved eye with lids, lashes and iris. Lashes per lid: `lash_top` and `lash_bottom` are `none`, `fine` (thin soft strokes), `thorns` (sharp spikes hooking outward), `modern` (straight strokes of one width, slanted outward) or `drips` (ink running off the lid in streaks that end in a drop, like tears; with `lash_motion` they grow, drip and start again; meant for the lower lid), sized by `lash_top_length` and `lash_bottom_length`; `lash_accent` draws that share of lashes, picked at random, in the accent colour (0..1), and `lash_accent_shuffle` picks new ones every that many seconds, each lash at its own moment with a fade (`0`: always the same); `lash_motion` makes them sway (0 still, 1 default). The older `lashes`, `lash_style` and `lash_length` still work. `look_range` sets how far the iris travels (default `[0.45, 0.16]`; larger lets it slide partly under the lids); `look_reach` sets how far the cursor must be for the eye to turn all the way (default `0`: 2.5 eye sizes, about a quarter screen; `560` spreads the motion over the whole screen). `pupil_text` engraves text in place of the pupil (one word per line, or one line per `\n`), `text_scale` sizes it | follows the cursor; the pupil (or text) is wide when the cursor is far and narrow when it is close; blinks on click; turns to a focused terminal ([Terminal gaze](#terminal-gaze)) |
 | `heart` | engraved anatomical heart, beating | beats faster as the cursor comes closer; beats hard on click |
 | `skull` | engraved skull with ember eyes | eyes follow the cursor and glow brighter nearby; jaw snaps on click |
 | `branches` | a branching tree grown from a seed, with leaves; `roots` set its trunks, and a root's `offset` starts it away from the centre (under an eye, for example) | grows in on start, sways, bends away from the cursor; shockwaves tear some leaves off, which fall and grow back |
