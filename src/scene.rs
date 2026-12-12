@@ -165,6 +165,10 @@ pub struct Eye {
     pub lash_style: LashStyle,
     /// Lash length multiplier, about 0.5..1.5.
     pub lash_length: f32,
+    /// How far the iris travels (x, y), in eye half widths. The default
+    /// keeps it inside the opening; larger values let it slide partly
+    /// under the lids, for example [0.62, 0.3].
+    pub look_range: [f32; 2],
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -374,7 +378,7 @@ impl Default for Heart {
 
 impl Default for Eye {
     fn default() -> Self {
-        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0], pupil_text: String::new(), text_scale: 1.0, lashes: true, lash_style: LashStyle::Fine, lash_length: 1.0 }
+        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0], pupil_text: String::new(), text_scale: 1.0, lashes: true, lash_style: LashStyle::Fine, lash_length: 1.0, look_range: [0.45, 0.16] }
     }
 }
 

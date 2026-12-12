@@ -624,7 +624,8 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     let q = in.local / size;
     let px = px_world / size;
     let open = clamp(in.p0.y, 0.0, 1.0);
-    let look = in.p0.zw;
+    // Iris centre in eye units (the look direction times look_range).
+    let ic = in.p0.zw;
     let pupil = in.p1.x;
     // Lettering replaces the pupil (drawn as separate KIND_GLYPH strokes).
     let has_text = in.p1.y > 0.5;
@@ -684,7 +685,6 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     var ball_paper = ball_light;
     var iris_m = 0.0;
 
-    let ic = vec2(look.x * 0.45, look.y * 0.16);
     let ir = 0.36;
     let iq = q - ic;
     let ri = length(iq) / ir;

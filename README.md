@@ -204,10 +204,10 @@ On Hyprland, the eye knows when you are in a terminal:
 - The eye looks at the end of the last line of text in the terminal: the
   prompt, or the newest output of a running command. It follows the text as
   it moves, whatever the window's size, position and font size.
-- While you move the mouse the eye follows it, and the moment the mouse
-  stops it goes back to the terminal. `idle` sets how long the mouse must
-  be still first; `0` keeps the eye on the terminal even while the mouse
-  moves.
+- By default it keeps looking there even while you move the mouse. Set
+  `idle` to share: with `0.001` the eye follows the moving mouse and goes
+  back to the terminal the moment it stops; with `1` it waits a second of
+  stillness first.
 - If the terminal is on another monitor, the eye looks toward it.
 
 Settings are in `~/.config/wall-hunt/config.toml`, section `[terminal]`.
@@ -219,7 +219,7 @@ changes apply to the running wallpaper.
 | --- | --- | --- |
 | `enabled` | `true` | `false` turns the feature off |
 | `classes` | `["kitty"]` | window classes that count as terminals, as `hyprctl activewindow` shows them |
-| `idle` | `0.001` | seconds the mouse must stay still before the eye turns to the terminal; `0`: while a terminal has focus the eye always looks at it, and the cursor only gets its attention in other windows |
+| `idle` | `0` | seconds the mouse must stay still before the eye turns to the terminal; `0`: while a terminal has focus the eye always looks at it, and the cursor only gets its attention in other windows |
 | `look_at` | `"last_line"` | `"last_line"`: end of the lowest line with text; `"cursor"`: kitty's text cursor; `"window"`: the lower left part of the window |
 | `pupil` | `1.0` | how much wider the pupil gets while a terminal has focus: `0` none, `2` very wide |
 | `poll` | `0.25` | seconds between checks of the focused window |
@@ -481,7 +481,7 @@ hold elements:
 
 | Element | What it draws | Mouse reaction |
 | --- | --- | --- |
-| `eye` | engraved eye with lids, lashes and iris; `lashes = false` leaves the lashes out, `lash_style` is `fine` (thin soft strokes, the default) or `thorns` (sharp spikes hooking outward, on both lids), `thorns_up` (the same on the upper lid only) or `modern` (even, straight strokes with round ends, slanted outward: parallel diagonals on each half), `lash_length` scales them; `pupil_text` engraves text in place of the pupil (one word per line, or one line per `\n`), `text_scale` sizes it | follows the cursor; the pupil (or text) is wide when the cursor is far and narrow when it is close; blinks on click; turns to a focused terminal ([Terminal gaze](#terminal-gaze)) |
+| `eye` | engraved eye with lids, lashes and iris; `lashes = false` leaves the lashes out, `lash_style` is `fine` (thin soft strokes, the default) or `thorns` (sharp spikes hooking outward, on both lids), `thorns_up` (the same on the upper lid only) or `modern` (even, straight strokes with round ends, slanted outward: parallel diagonals on each half), `lash_length` scales them; `look_range` sets how far the iris travels (default `[0.45, 0.16]`; larger lets it slide partly under the lids); `pupil_text` engraves text in place of the pupil (one word per line, or one line per `\n`), `text_scale` sizes it | follows the cursor; the pupil (or text) is wide when the cursor is far and narrow when it is close; blinks on click; turns to a focused terminal ([Terminal gaze](#terminal-gaze)) |
 | `heart` | engraved anatomical heart, beating | beats faster as the cursor comes closer; beats hard on click |
 | `skull` | engraved skull with ember eyes | eyes follow the cursor and glow brighter nearby; jaw snaps on click |
 | `branches` | a branching tree grown from a seed, with leaves; `roots` set its trunks, and a root's `offset` starts it away from the centre (under an eye, for example) | grows in on start, sways, bends away from the cursor; shockwaves tear some leaves off, which fall and grow back |

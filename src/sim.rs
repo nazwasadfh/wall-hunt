@@ -359,6 +359,11 @@ impl EyeRt {
         }
     }
 
+    /// Iris centre in eye units.
+    fn iris(&self) -> Vec2 {
+        self.look * Vec2::from(self.cfg.look_range)
+    }
+
     fn emit(&self, o: &mut Out) {
         let show = o.show;
         if show <= 0.001 {
@@ -386,7 +391,7 @@ impl EyeRt {
             vec2(size * 1.3, size * if tall { 0.8 + 0.42 * self.cfg.lash_length.max(0.0) } else { 0.85 })
                 + Vec2::splat(o.blur + 2.0),
             self.cfg.seed as f32 * 0.37,
-            [size, open, self.look.x, self.look.y],
+            [size, open, self.iris().x, self.iris().y],
             [self.pupil, if self.text.is_empty() { 0.0 } else { 1.0 }, lashes, self.cfg.lash_length.max(0.0)],
             smoothstep(0.0, 0.3, show),
         );
@@ -404,7 +409,7 @@ impl EyeRt {
         let perp = vec2(-axis.y, axis.x);
         let eye_c = vec2(self.cfg.x, self.cfg.y) + o.off;
         // Iris centre in eye units, as in the shader.
-        let ic = vec2(self.look.x * 0.45, self.look.y * 0.16);
+        let ic = self.iris();
         let ir = 0.36;
         let breathe = 0.85 + 0.23 * self.pupil.clamp(0.0, 1.0);
         let k = ir * 0.72 * self.cfg.text_scale * breathe / self.text_radius * size;

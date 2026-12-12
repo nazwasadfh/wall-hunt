@@ -379,6 +379,8 @@ blink = [3.0, 8.0]
 lashes = true
 lash_style = "thorns_up"
 lash_length = 1.0
+# The iris slides partly under the lids when it looks far aside.
+look_range = [0.62, 0.3]
 
 # Ambient storm in the distance. Clicks do not trigger it.
 [[layer.element]]
