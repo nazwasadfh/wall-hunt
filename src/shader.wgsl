@@ -843,9 +843,9 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     out = vec4(tint(out.rgb, 0.45), out.a);
     out = vec4(tint_vivid(out.rgb * (1.0 + 0.15 * iris_m * in_open * u.accent.w), iris_m * in_open, 1.3), out.a);
     // Lashes are light strokes against the dark background.
-    // Thorns dim toward their tips; accented lashes are brighter and take
-    // the theme colour.
-    var lash_col = mix(u.paper.rgb, u.bg.rgb, in.style.y) * 0.9 * (1.0 - 0.45 * lash_k);
+    // Plain lashes are white, not the paper's tint. Thorns dim toward their
+    // tips; accented lashes are brighter and take the theme colour.
+    var lash_col = mix(vec3(1.0), u.bg.rgb, in.style.y) * (1.0 - 0.45 * lash_k);
     lash_col = mix(lash_col, tint_vivid(lash_col * 1.35, 1.0, 1.6), lash_hot);
     let la = lash * (1.0 - cov_skin) * in.style.z;
     out = vec4(out.rgb + lash_col * la, out.a + la);
