@@ -670,15 +670,16 @@ fn drips(q: vec2<f32>, px: f32, length_k: f32, seed: f32, upper: bool, motion: f
     var d = 1e9;
     var k_out = 0.0;
     var rnd = 0.0;
-    for (var i = 0; i < 9; i++) {
+    for (var i = 0; i < 14; i++) {
         let side = select(17.0, 0.0, upper);
         let r = hash21(vec2(f32(i) + side, seed));
         let r2 = hash21(vec2(f32(i) + side + 5.3, seed + 1.7));
         // Some places stay dry.
         if (r2 < 0.22) { continue; }
-        let x = mix(-0.74, 0.74, (f32(i) + 0.5) / 9.0) + (r - 0.5) * 0.07;
+        // Nearly corner to corner.
+        let x = mix(-0.93, 0.93, (f32(i) + 0.5) / 14.0) + (r - 0.5) * 0.05;
         let y0 = sqrt(max(radius * radius - x * x, 0.0)) - kl * 1.16 - 0.012;
-        let full = length_k * (0.1 + 0.2 * r2) * (1.0 - 0.6 * x * x);
+        let full = length_k * (0.1 + 0.2 * r2) * (1.0 - 0.65 * x * x);
         // Grow until the drop breaks off, then pull back as smoothly to where
         // it started, so the cycle has no jump; fully grown without motion.
         let p = fract(u.time * motion * (0.05 + 0.05 * r) + r * 3.1);
