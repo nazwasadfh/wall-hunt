@@ -1043,9 +1043,10 @@ impl LightRt {
     fn emit(&self, o: &mut Out) {
         for b in &self.bolts {
             let k = b.age / b.life;
-            let restrike = if (0.12..0.2).contains(&b.age) { 0.6 } else { 0.0 };
-            let flick = if ((b.age * 40.0) as i32) % 3 == 0 { 0.7 } else { 1.0 };
-            let inten = ((1.0 - k).powf(1.5) * flick + restrike).min(1.3);
+            // A smooth second stroke instead of on/off flicker: switching the
+            // bolt every few frames strobed and hurt to look at.
+            let restrike = 0.5 * (-((b.age - 0.16) / 0.05).powi(2)).exp();
+            let inten = ((1.0 - k).powf(1.5) + restrike).min(1.3);
             for &(a, c, th) in &b.segs {
                 o.seg(KIND_BOLT, a, c, Vec2::splat(th * 6.0), 0.0, [(c - a).length(), th, inten, 0.0], [0.0; 4], 1.0);
             }

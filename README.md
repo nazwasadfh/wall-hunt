@@ -148,6 +148,13 @@ How it behaves:
   frames stop arriving (a monitor asleep, for example), the daemon quits
   anyway after 2.5 seconds.
 
+**Turn off always-on VRR.** With variable refresh rate on all the time, the
+panel follows the wallpaper's frame rate, which is uneven on a weak GPU.
+Many panels change brightness slightly with the refresh rate, so the whole
+screen flickers, most visibly in the dark corners. On Hyprland, set
+`misc:vrr = 2`: VRR then turns on only for fullscreen windows, such as
+games.
+
 ## Colour accents
 
 The scenes are near-monochrome engravings with a slight violet cast. An
