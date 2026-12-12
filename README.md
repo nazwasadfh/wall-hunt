@@ -211,7 +211,7 @@ lines kitty needs.
 | `blink` | `[3, 8]` | seconds between blinks |
 | `lash_top`, `lash_top_length` | `"thorns"`, `1.0` | sharp spikes on the upper lid |
 | `lash_bottom`, `lash_bottom_length` | `"drips"`, `1.0` | ink drips under the lower lid |
-| `lash_accent` | `0.4` | two in five lashes in the accent colour |
+| `lash_accent` | `0.4` | two in five lashes in the accent colour, the rest white |
 | `lash_accent_shuffle` | `3.0` | which ones changes every 3 seconds, each at its own moment |
 | `lash_motion` | `1.0` | gentle sway; the drips run, break off and fall |
 | `look_range` | `[0.56, 0.25]` | the iris slides a little under the lids when it looks far aside |
@@ -227,7 +227,8 @@ out) is in [`src/scene.rs`](src/scene.rs); the eye's keys are listed under
 The scenes are near-monochrome engravings with a slight violet cast. An
 accent colours them: the iris and about half of the leaves most strongly,
 then the rings, glow, click wave, other leaves, lightning, ash, bones,
-branches, eyelids and background, each more lightly.
+branches, eyelids and background, each more lightly. Lashes and drips
+are white, except the share set by `lash_accent`, which takes the accent.
 
 ```sh
 wall-hunt daemon scene.lwall --accent '#c4a7e7,#ebbcba'   # primary, secondary
@@ -569,7 +570,7 @@ hold elements:
 
 | Element | What it draws | Mouse reaction |
 | --- | --- | --- |
-| `eye` | engraved eye with lids, lashes and iris. Lashes per lid: `lash_top` and `lash_bottom` are `none`, `fine` (thin soft strokes), `thorns` (sharp spikes hooking outward), `modern` (straight strokes of one width, slanted outward) or `drips` (ink running off the lid in streaks that end in a drop, like tears; with `lash_motion` they grow, drip and start again; meant for the lower lid), sized by `lash_top_length` and `lash_bottom_length`; `lash_accent` draws that share of lashes, picked at random, in the accent colour (0..1), and `lash_accent_shuffle` picks new ones every that many seconds, each lash at its own moment with a fade (`0`: always the same); `lash_motion` makes them sway (0 still, 1 default). The older `lashes`, `lash_style` and `lash_length` still work. `look_range` sets how far the iris travels (default `[0.45, 0.16]`; larger lets it slide partly under the lids); `look_reach` sets how far the cursor must be for the eye to turn all the way (default `0`: 2.5 eye sizes, about a quarter screen; `560` spreads the motion over the whole screen). `pupil_max` sets the pupil size with the cursor far away (default `0.9`). `pupil_text` engraves text in place of the pupil (one word per line, or one line per `\n`), `text_scale` sizes it | follows the cursor; the pupil (or text) is wide when the cursor is far and narrow when it is close; blinks on click; turns to a focused terminal ([Terminal gaze](#terminal-gaze)) |
+| `eye` | engraved eye with lids, lashes and iris. Lashes per lid: `lash_top` and `lash_bottom` are `none`, `fine` (thin soft strokes), `thorns` (sharp spikes hooking outward), `modern` (straight strokes of one width, slanted outward) or `drips` (ink running off the lid in streaks that end in a drop, like tears; with `lash_motion` they grow, drip and start again; meant for the lower lid), sized by `lash_top_length` and `lash_bottom_length`; `lash_accent` draws that share of lashes, picked at random, in the accent colour (0..1; the others are white), and `lash_accent_shuffle` picks new ones every that many seconds, each lash at its own moment with a fade (`0`: always the same); `lash_motion` makes them sway (0 still, 1 default). The older `lashes`, `lash_style` and `lash_length` still work. `look_range` sets how far the iris travels (default `[0.45, 0.16]`; larger lets it slide partly under the lids); `look_reach` sets how far the cursor must be for the eye to turn all the way (default `0`: 2.5 eye sizes, about a quarter screen; `560` spreads the motion over the whole screen). `pupil_max` sets the pupil size with the cursor far away (default `0.9`). `pupil_text` engraves text in place of the pupil (one word per line, or one line per `\n`), `text_scale` sizes it | follows the cursor; the pupil (or text) is wide when the cursor is far and narrow when it is close; blinks on click; turns to a focused terminal, and away from it while it asks for a password ([Terminal gaze](#terminal-gaze)) |
 | `heart` | engraved anatomical heart, beating | beats faster as the cursor comes closer; beats hard on click |
 | `skull` | engraved skull with ember eyes | eyes follow the cursor and glow brighter nearby; jaw snaps on click |
 | `branches` | a branching tree grown from a seed, with leaves; `roots` set its trunks, and a root's `offset` starts it away from the centre (under an eye, for example) | grows in on start, sways, bends away from the cursor; shockwaves tear some leaves off, which fall and grow back |
