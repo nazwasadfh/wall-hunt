@@ -14,6 +14,19 @@ pub struct Input {
     pub mouse: Vec2,
     pub inside: bool,
     pub click: bool,
+    /// Set while a terminal has focus (see `gaze.rs`).
+    pub gaze: Option<Gaze>,
+}
+
+/// Where eyes look instead of the cursor.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Gaze {
+    /// The point to look at, in canvas coordinates (it may lie off screen).
+    pub at: Vec2,
+    /// Look at `at` now; false while the cursor still has the eye's attention.
+    pub look: bool,
+    /// How much wider the pupil gets, 0 = not at all, 1 = default.
+    pub dilate: f32,
 }
 
 pub struct World {
@@ -28,6 +41,8 @@ pub struct World {
     mouse_s: Vec2,
     mouse_vel: Vec2,
     presence: f32,
+    /// Extra pupil width while a terminal has focus, eased.
+    dilate: f32,
     flash: f32,
     /// `flash` as drawn: it rises over a few frames instead of jumping in
     /// one, which in the dark corners read as a painful strobe.
@@ -313,7 +328,10 @@ impl EyeRt {
     fn update(&mut self, w: &Ctx, dt: f32) {
         let c = vec2(self.cfg.x, self.cfg.y);
         let to = w.mouse - c;
-        let goal = if w.eye_tracking && w.presence > 0.01 {
+        let goal = if let (true, Some(g)) = (w.eye_tracking, w.gaze) {
+            // A terminal: looked at straight, wherever the cursor is.
+            ((g - c) / (self.cfg.size * 2.5)).clamp_length_max(1.0)
+        } else if w.eye_tracking && w.presence > 0.01 {
             (to / (self.cfg.size * 2.5)).clamp_length_max(1.0) * w.presence
         } else {
             // Idle: slow wandering glances.
@@ -325,7 +343,9 @@ impl EyeRt {
         // The cursor is a lantern: the closer it is, the narrower the pupil.
         // Reacts across most of the screen, strongest close to the eye.
         let near = w.presence * smoothstep(self.cfg.size * 6.0, self.cfg.size * 0.4, to.length()).powf(0.8);
-        let pupil_goal = 0.9 - near * 0.8;
+        let near = if w.gaze.is_some() { 0.0 } else { near };
+        // A focused terminal widens it: the eye is reading.
+        let pupil_goal = 0.9 - near * 0.8 + w.dilate * 0.3;
         self.pupil += (pupil_goal - self.pupil) * (1.0 - (-dt * 3.0).exp());
 
         self.blink_age += dt;
@@ -356,7 +376,7 @@ impl EyeRt {
             vec2(size * 1.25, size * 0.85) + Vec2::splat(o.blur + 2.0),
             self.cfg.seed as f32 * 0.37,
             [size, open, self.look.x, self.look.y],
-            [self.pupil, if self.text.is_empty() { 0.0 } else { 1.0 }, 0.0, 0.0],
+            [self.pupil, if self.text.is_empty() { 0.0 } else { 1.0 }, if self.cfg.lashes { 1.0 } else { 0.0 }, 0.0],
             smoothstep(0.0, 0.3, show),
         );
         self.emit_text(o, open, size);
@@ -1066,6 +1086,9 @@ struct Ctx<'a> {
     mouse: Vec2,
     mouse_vel: Vec2,
     presence: f32,
+    /// Point eyes look at instead of the cursor, in this layer's coordinates.
+    gaze: Option<Vec2>,
+    dilate: f32,
     click: bool,
     click_pos: Vec2,
     eye_tracking: bool,
@@ -1131,6 +1154,7 @@ impl World {
             mouse_s: Vec2::ZERO,
             mouse_vel: Vec2::ZERO,
             presence: 0.0,
+            dilate: 0.0,
             flash: 0.0,
             flash_s: 0.0,
             pulse: 0.0,
@@ -1203,6 +1227,8 @@ impl World {
         let p_goal = if input.inside { 1.0 } else { 0.0 };
         self.presence += (p_goal - self.presence) * (1.0 - (-dt * 3.0).exp());
         self.mouse_s += (self.mouse * self.presence - self.mouse_s) * (1.0 - (-dt * 2.5).exp());
+        let d_goal = input.gaze.map_or(0.0, |g| g.dilate.max(0.0));
+        self.dilate += (d_goal - self.dilate) * (1.0 - (-dt * 2.0).exp());
         self.flash *= (-dt * 9.0).exp();
 
         let click = input.click;
@@ -1233,6 +1259,8 @@ impl World {
             mouse: self.mouse,
             mouse_vel: self.mouse_vel,
             presence: self.presence,
+            gaze: input.gaze.filter(|g| g.look).map(|g| g.at),
+            dilate: self.dilate,
             click,
             click_pos: self.mouse,
             eye_tracking: it.eye_tracking,
@@ -1257,7 +1285,7 @@ impl World {
                     k: 1.0 - w.age / WAVE_LIFE,
                 })
                 .collect();
-            let lctx = Ctx { mouse: m, click_pos: m, waves: &hits, ..ctx };
+            let lctx = Ctx { mouse: m, click_pos: m, gaze: ctx.gaze.map(|g| g - layer.off), waves: &hits, ..ctx };
             for item in &mut layer.items {
                 match item {
                     Item::Skull(s) => s.update(&lctx, dt),

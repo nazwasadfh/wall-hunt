@@ -19,6 +19,7 @@ Contents:
 - [Commands](#commands)
 - [Run as the wallpaper](#run-as-the-wallpaper)
 - [Colour accents](#colour-accents)
+- [Terminal gaze](#terminal-gaze)
 - [Pause over IPC](#pause-over-ipc)
 - [Illogical Impulse and quickshell](#illogical-impulse-and-quickshell)
 - [Make your own scene](#make-your-own-scene)
@@ -33,9 +34,11 @@ The scene is in `scenes/`, as an editable TOML source and a packed
 - **Eye of YHWH** (`eye-of-yhwh`): an engraved eye inside turning rings and
   hoops, in a nest of roots and leafy branches, with an occasional distant
   storm. The eye follows the cursor and blinks. Its pupil widens when the
-  cursor is far away and narrows when it comes close. A click sends a
-  shockwave: the eye blinks, its pupil snaps shut, and leaves tear off, fall
-  and grow back.
+  cursor is far away and narrows when it comes close. When you work in a
+  terminal and leave the mouse alone, the eye reads along: it looks at the
+  last line of text, with a wide pupil (see [Terminal gaze](#terminal-gaze)).
+  A click sends a shockwave: the eye blinks, its pupil snaps shut, and
+  leaves tear off, fall and grow back.
 
 The scene unfolds when it starts: the closed eye grows in and opens, the
 rings swing out around it one after another, and the trees grow from their
@@ -93,6 +96,9 @@ wall-hunt info scenes/eye-of-yhwh.lwall
 wall-hunt render scenes/eye-of-yhwh.lwall frame.png --time 8 --size 1920x1080 \
     --mouse -350,150 --click-at 7.9 --accent '#c4a7e7'
 
+# The eye looking at a terminal in the lower right (canvas units), pupil wide.
+wall-hunt render scenes/eye-of-yhwh.lwall gaze.png --gaze 800,400
+
 # Render a frame of the fold-away animation: start folding at 8 s, show 8.5 s.
 wall-hunt render scenes/eye-of-yhwh.lwall fold.png --time 8.5 --close-at 8
 ```
@@ -135,6 +141,8 @@ How it behaves:
 - Cursor: on Hyprland the position comes from Hyprland's IPC socket
   (`j/cursorpos`), so the eye follows the cursor even over windows.
   Elsewhere it follows the cursor only over bare desktop.
+- Terminal: on Hyprland the eye turns to a focused terminal while the mouse
+  is still, see [Terminal gaze](#terminal-gaze).
 - Clicks reach the wallpaper only on bare desktop.
 - Frames are driven by the compositor's frame callbacks. A monitor whose
   wallpaper is fully covered gets none, so a hidden wallpaper does no work.
@@ -188,6 +196,81 @@ wall-hunt daemon scene.lwall --accent-from-ii --accent-strength 0.6
     [Palettes](#palettes)).
 - `wall-hunt render` takes the same options.
 
+## Terminal gaze
+
+On Hyprland, the eye knows when you are in a terminal:
+
+- While a terminal window has focus, the pupil widens.
+- When the mouse has also been still for 2.5 seconds, the eye leaves the
+  cursor and looks at the end of the last line of text in the terminal: the
+  prompt, or the newest output of a running command. It follows the text as
+  it moves, whatever the window's size, position and font size.
+- Move the mouse and the eye goes back to the cursor at once.
+- If the terminal is on another monitor, the eye looks toward it.
+
+Settings are in `~/.config/wall-hunt/config.toml`, section `[terminal]`.
+Copy [`config.example.toml`](config.example.toml) there to start; every key
+is optional. The daemon reads the file again whenever you save it, so
+changes apply to the running wallpaper.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `true` | `false` turns the feature off |
+| `classes` | `["kitty"]` | window classes that count as terminals, as `hyprctl activewindow` shows them |
+| `idle` | `2.5` | seconds the mouse must stay still before the eye turns to the terminal |
+| `look_at` | `"last_line"` | `"last_line"`: end of the lowest line with text; `"cursor"`: kitty's text cursor; `"window"`: the lower left part of the window |
+| `pupil` | `1.0` | how much wider the pupil gets while a terminal has focus: `0` none, `2` very wide |
+| `poll` | `0.25` | seconds between checks of the focused window |
+| `kitty_socket` | `"kitty-{pid}"` | kitty's remote control socket; `{pid}` is the focused kitty's pid, a relative path starts in `$XDG_RUNTIME_DIR` |
+
+To turn it off:
+
+```toml
+[terminal]
+enabled = false
+```
+
+### Let kitty tell where the text is
+
+For `last_line` and `cursor`, wall-hunt asks kitty over its remote control
+socket. Add this to `~/.config/kitty/kitty.conf` and open a new kitty:
+
+```conf
+allow_remote_control socket-only
+listen_on unix:${XDG_RUNTIME_DIR}/kitty
+```
+
+kitty appends its pid to the socket name (`kitty-12345`), which is what the
+default `kitty_socket` expects. wall-hunt sends only two read-only commands
+to the focused kitty: `ls` (rows and columns of the focused window) and
+`get-text` (the visible screen, to find the last line). It computes the
+point from the window's rectangle as Hyprland reports it, so it scales with
+any window size and font size.
+
+Security: anything that can open the socket can control kitty, including
+typing into it. The socket is in `$XDG_RUNTIME_DIR`, which only your user
+can open. `socket-only` also stops programs running inside kitty from
+controlling it through escape codes, which `allow_remote_control yes`
+allows. Kittens started with `launch --allow-remote-control` still work.
+
+Without the socket, or with another terminal, the eye looks at the lower
+left part of the window, where a prompt usually is. The daemon log says
+once when it cannot reach kitty.
+
+Limits:
+
+- With kitty splits (several kitty windows in one OS window), the point is
+  computed as if the focused split filled the whole window, so it is only
+  roughly right.
+- kitty's margins and tab bar shift the text by a few pixels from where
+  wall-hunt expects it. The eye looks at an area, not a pixel, so this does
+  not show.
+
+Cost: a background thread asks Hyprland for the focused window four times a
+second, and kitty only while a kitty window has focus, both over local
+sockets. It sleeps while the wallpaper is paused or hidden. Drawing is not
+affected.
+
 ## Pause over IPC
 
 `--ipc SOCKET` creates a Unix socket that speaks a small part of mpv's JSON
@@ -233,7 +316,10 @@ Give it your quickshell config directory; the default is
    `~/.local/revolt-os/wallpapers-live/`;
 3. applies the patch: with `git apply --3way` if the config is a git
    repository, otherwise with `patch`, keeping `*.orig` backups. A second run
-   notices that the patch is already in.
+   notices that the patch is already in;
+4. copies `config.example.toml` to `~/.config/wall-hunt/config.toml`, unless
+   you already have one (see [Terminal gaze](#terminal-gaze); kitty needs
+   the two lines described there).
 
 Quickshell reloads changed files by itself. Open the wallpaper picker: the
 live scenes are at the top of every folder's list, with a rendered frame as
@@ -393,7 +479,7 @@ hold elements:
 
 | Element | What it draws | Mouse reaction |
 | --- | --- | --- |
-| `eye` | engraved eye with lids, lashes and iris; `pupil_text` engraves text in place of the pupil (one word per line, or one line per `\n`), `text_scale` sizes it | follows the cursor; the pupil (or text) is wide when the cursor is far and narrow when it is close; blinks on click |
+| `eye` | engraved eye with lids, lashes and iris; `lashes = false` leaves the lashes out; `pupil_text` engraves text in place of the pupil (one word per line, or one line per `\n`), `text_scale` sizes it | follows the cursor; the pupil (or text) is wide when the cursor is far and narrow when it is close; blinks on click; turns to a focused terminal ([Terminal gaze](#terminal-gaze)) |
 | `heart` | engraved anatomical heart, beating | beats faster as the cursor comes closer; beats hard on click |
 | `skull` | engraved skull with ember eyes | eyes follow the cursor and glow brighter nearby; jaw snaps on click |
 | `branches` | a branching tree grown from a seed, with leaves; `roots` set its trunks, and a root's `offset` starts it away from the centre (under an eye, for example) | grows in on start, sways, bends away from the cursor; shockwaves tear some leaves off, which fall and grow back |
@@ -438,6 +524,7 @@ pointing down. Wider screens show more of the canvas at the sides.
 | `src/render.rs` | one wgpu pipeline per primitive kind, drawn in runs in painting order, for windows and for headless PNG output |
 | `src/theme.rs` | accent colours: fixed, or read from Illogical Impulse, with fading |
 | `src/daemon.rs` | the layer-shell wallpaper daemon: one surface per monitor, frame callbacks, Hyprland cursor, mpv-style IPC, pid file |
+| `src/gaze.rs` | terminal gaze: finds the focused terminal and the end of its text (Hyprland and kitty), reads `config.toml` |
 | `src/preview.rs` | the winit preview window |
 | `integrations/illogical-impulse/` | the quickshell patch and its install script |
 

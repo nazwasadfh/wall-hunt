@@ -7,7 +7,8 @@
 //! On Hyprland the cursor position comes from its IPC socket, so the scene
 //! reacts to the cursor even while it is over windows. Clicks only reach the
 //! wallpaper on empty desktop. Elsewhere, pointer events on the surface are
-//! used for both.
+//! used for both. Also on Hyprland, eyes turn to a focused terminal while
+//! the mouse is still (see `gaze.rs`).
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -43,7 +44,7 @@ use wayland_client::{
 
 use crate::render::{self, Inst, Renderer};
 use crate::scene::Scene;
-use crate::sim::{Input, World};
+use crate::sim::{Gaze, Input, World};
 
 const BTN_LEFT: u32 = 0x110;
 
@@ -103,6 +104,9 @@ struct Daemon {
     /// Cursor position from Hyprland, refreshed at most once per frame period.
     cursor: Option<(f64, f64)>,
     cursor_at: Instant,
+    /// When the cursor last moved.
+    moved_at: Instant,
+    terminal: Option<crate::gaze::Watcher>,
     paused: Arc<AtomicBool>,
 }
 
@@ -142,9 +146,11 @@ pub fn run(opts: Options) -> Result<()> {
         opts,
         scene,
         last_check: Instant::now(),
+        terminal: hypr_socket.clone().map(|s| crate::gaze::Watcher::start(s, paused.clone())),
         hypr_socket,
         cursor: None,
         cursor_at: Instant::now() - Duration::from_secs(1),
+        moved_at: Instant::now(),
         paused,
     };
     install_stop_handler();
@@ -332,7 +338,15 @@ impl Daemon {
         let sock = self.hypr_socket.as_ref()?;
         let period = Duration::from_secs_f64(0.5 / self.fps() as f64);
         if self.cursor_at.elapsed() >= period {
-            self.cursor = hyprland_cursor(sock);
+            let c = hyprland_cursor(sock);
+            let moved = match (c, self.cursor) {
+                (Some(a), Some(b)) => (a.0 - b.0).abs() + (a.1 - b.1).abs() > 0.5,
+                _ => c.is_some(),
+            };
+            if moved {
+                self.moved_at = Instant::now();
+            }
+            self.cursor = c;
             self.cursor_at = Instant::now();
         }
         self.cursor
@@ -341,6 +355,8 @@ impl Daemon {
     fn draw(&mut self, qh: &QueueHandle<Self>, i: usize) {
         self.reload_if_changed();
         let global = self.cursor();
+        let spot = self.terminal.as_ref().and_then(|t| t.spot());
+        let still = self.moved_at.elapsed().as_secs_f32();
         let period = Duration::from_secs_f64(1.0 / self.fps() as f64);
         let out = &mut self.outs[i];
         let Some(config) = out.config.as_ref() else { return };
@@ -362,12 +378,13 @@ impl Daemon {
         let surf_h = h as f64 / out.scale as f64;
         let surf_w = w as f64 / out.scale as f64;
         let k = surf_h / 1080.0;
+        let to_canvas = |x: f64, y: f64| vec2(((x - surf_w * 0.5) / k) as f32, ((y - surf_h * 0.5) / k) as f32);
         let input = Input {
-            mouse: local.map_or(glam::Vec2::ZERO, |(x, y)| {
-                vec2(((x - surf_w * 0.5) / k) as f32, ((y - surf_h * 0.5) / k) as f32)
-            }),
+            mouse: local.map_or(glam::Vec2::ZERO, |(x, y)| to_canvas(x, y)),
             inside: local.is_some(),
             click: std::mem::take(&mut out.click),
+            // The terminal may be on another monitor: the eye looks that way.
+            gaze: spot.map(|s| Gaze { at: to_canvas(s.at.0 - lx, s.at.1 - ly), look: still >= s.idle, dilate: s.dilate }),
         };
         let aspect = w as f32 / h as f32;
         out.world.update(dt, input, aspect);

@@ -376,6 +376,7 @@ x = 0.0
 y = 20.0
 size = 215.0
 blink = [3.0, 8.0]
+lashes = false
 
 # Ambient storm in the distance. Clicks do not trigger it.
 [[layer.element]]

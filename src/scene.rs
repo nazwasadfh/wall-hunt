@@ -142,6 +142,7 @@ pub struct Heart {
 }
 
 /// Engraved eye. Follows the cursor, blinks, narrows its pupil near the cursor.
+/// The daemon can also turn it toward a focused terminal (see `gaze.rs`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Eye {
@@ -158,6 +159,8 @@ pub struct Eye {
     pub pupil_text: String,
     /// Size of that text relative to the space inside the iris.
     pub text_scale: f32,
+    /// Draw lashes above the upper lid.
+    pub lashes: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -352,7 +355,7 @@ impl Default for Heart {
 
 impl Default for Eye {
     fn default() -> Self {
-        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0], pupil_text: String::new(), text_scale: 1.0 }
+        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0], pupil_text: String::new(), text_scale: 1.0, lashes: true }
     }
 }
 

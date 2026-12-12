@@ -582,7 +582,7 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     let lash_w = 0.14 * (1.0 - lash_k);
     let lash_aa = px * 15.0;
     let lash = smoothstep(lash_w + lash_aa, lash_w - lash_aa, abs(fract(lash_t) - 0.5)) * step(0.0, outer)
-             * step(outer, lash_len) * step(q.y, 0.0) * step(lash_zone, 0.0);
+             * step(outer, lash_len) * step(q.y, 0.0) * step(lash_zone, 0.0) * in.p1.z;
 
     let soft = max(px, in.style.x / size);
     let cov_skin = coverage(outer, soft);

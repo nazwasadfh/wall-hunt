@@ -1,6 +1,7 @@
 mod daemon;
 mod font;
 mod format;
+mod gaze;
 mod preview;
 mod render;
 mod scene;
@@ -13,7 +14,7 @@ use anyhow::{bail, Context, Result};
 use glam::vec2;
 
 use crate::scene::Scene;
-use crate::sim::{Input, World};
+use crate::sim::{Gaze, Input, World};
 
 const USAGE: &str = "\
 wall-hunt: procedural live wallpapers
@@ -25,7 +26,7 @@ USAGE:
   wall-hunt pack <scene.toml> [out.lwall]
   wall-hunt unpack <scene.lwall> [out.toml]
   wall-hunt info <scene.lwall|scene.toml>
-  wall-hunt render <scene> <out.png> [--time SECONDS] [--size WxH] [--mouse X,Y] [--click-at SECONDS] [--close-at SECONDS] [ACCENT]
+  wall-hunt render <scene> <out.png> [--time SECONDS] [--size WxH] [--mouse X,Y] [--gaze X,Y] [--click-at SECONDS] [--close-at SECONDS] [ACCENT]
 
 Preview keys: Esc/Q quit, F fullscreen, R regrow, Space pause.
 In preview and daemon mode, the scene file is reloaded when it changes.
@@ -190,6 +191,13 @@ fn render(args: &[String]) -> Result<()> {
         }
         None => None,
     };
+    let gaze = match flag(args, "--gaze") {
+        Some(s) => {
+            let (a, b) = s.split_once(',').context("--gaze must be X,Y in canvas units")?;
+            Some(Gaze { at: vec2(a.parse()?, b.parse()?), look: true, dilate: 1.0 })
+        }
+        None => None,
+    };
     let click_at: Option<f32> = flag(args, "--click-at").map(str::parse).transpose()?;
     let close_at: Option<f32> = flag(args, "--close-at").map(str::parse).transpose()?;
     let aspect = w as f32 / h as f32;
@@ -204,7 +212,7 @@ fn render(args: &[String]) -> Result<()> {
         if close_at.is_some_and(|c| t >= c) {
             world.close();
         }
-        let input = Input { mouse: mouse.unwrap_or_default(), inside: mouse.is_some(), click };
+        let input = Input { mouse: mouse.unwrap_or_default(), inside: mouse.is_some(), click, gaze };
         world.update(dt, input, aspect);
     }
     let mut insts = Vec::new();

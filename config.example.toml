@@ -1,0 +1,36 @@
+# wall-hunt settings. Copy to ~/.config/wall-hunt/config.toml.
+# The daemon reads the file again whenever it changes: no restart needed.
+# Every key is optional; the values below are the defaults.
+
+# Terminal gaze (Hyprland only): while a terminal has focus and the mouse has
+# been still for `idle` seconds, the eye turns to the last line of text in
+# the terminal. Moving the mouse brings it back to the cursor.
+[terminal]
+# false turns the whole feature off.
+enabled = true
+
+# Window classes that count as terminals, as `hyprctl activewindow` shows
+# them. Others than kitty get looked at too, but only with look_at = "window".
+classes = ["kitty"]
+
+# Seconds the mouse must stay still before the eye leaves the cursor.
+idle = 2.5
+
+# Where to look:
+#   "last_line"  the end of the lowest line with text (kitty, see below)
+#   "cursor"     kitty's text cursor, where you type
+#   "window"     the lower left part of the window; needs nothing from the terminal
+look_at = "last_line"
+
+# How much wider the pupil gets while a terminal has focus.
+# 0 = not at all, 1 = default, 2 = very wide.
+pupil = 1.0
+
+# Seconds between checks of the focused window.
+poll = 0.25
+
+# kitty's remote control socket. {pid} is the pid of the focused kitty; a
+# relative path is taken from $XDG_RUNTIME_DIR. Matches this kitty.conf:
+#   allow_remote_control socket-only
+#   listen_on unix:${XDG_RUNTIME_DIR}/kitty
+kitty_socket = "kitty-{pid}"

@@ -11,6 +11,8 @@
 #   2. copies the scenes to ~/.local/revolt-os/wallpapers-live
 #   3. applies quickshell-ii.patch to the config with `git apply --3way`
 #      (or `patch` if the config is not a git repository)
+#   4. copies config.example.toml to ~/.config/wall-hunt/config.toml, unless
+#      that file already exists
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,8 +60,17 @@ else
     fi
 fi
 
+config_file="${XDG_CONFIG_HOME:-$HOME/.config}/wall-hunt/config.toml"
+if [[ -e "$config_file" ]]; then
+    echo ":: keeping $config_file"
+else
+    install -Dm644 "$repo/config.example.toml" "$config_file"
+    echo ":: wrote $config_file (terminal gaze settings)"
+fi
+
 cat <<EOF
 
 Done. Quickshell reloads the changed files by itself.
 Open the wallpaper picker: the live scenes are listed first in every folder.
+For the eye to find the text in kitty, see "Terminal gaze" in the README.
 EOF
