@@ -376,10 +376,10 @@ x = 0.0
 y = 20.0
 size = 215.0
 blink = [3.0, 8.0]
-# Lashes per lid: "none", "fine", "thorns" or "modern", each with a length.
+# Lashes per lid: "none", "fine", "thorns", "modern" or "drips", each with a length.
 lash_top = "thorns"
 lash_top_length = 1.0
-lash_bottom = "none"
+lash_bottom = "drips"
 lash_bottom_length = 1.0
 # Share of lashes drawn in the accent colour, 0..1, and how much they sway.
 lash_accent = 0.2

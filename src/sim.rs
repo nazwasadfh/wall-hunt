@@ -386,6 +386,7 @@ impl EyeRt {
             Lash::Fine => 1.0,
             Lash::Thorns => 2.0,
             Lash::Modern => 3.0,
+            Lash::Drips => 4.0,
         };
         // Packed for the shader: style codes top + 8 * bottom, and lengths
         // as top in thousandths plus bottom / 4 in the fraction.
@@ -395,8 +396,17 @@ impl EyeRt {
         // Room for the lashes: thorns and modern ones reach far off the lid.
         let half_h = [
             0.85,
-            if matches!(top, Lash::Thorns | Lash::Modern) { 0.8 + 0.42 * top_len } else { 0.0 },
-            if bottom != Lash::None { 0.6 + 0.3 * bottom_len } else { 0.0 },
+            match top {
+                Lash::Thorns | Lash::Modern => 0.8 + 0.42 * top_len,
+                Lash::Drips => 1.4 + 0.3 * top_len,
+                _ => 0.0,
+            },
+            match bottom {
+                Lash::None => 0.0,
+                // A falling drop goes far below the lid.
+                Lash::Drips => 1.25 + 0.3 * bottom_len,
+                _ => 0.6 + 0.3 * bottom_len,
+            },
         ]
         .into_iter()
         .fold(0.0f32, f32::max);

@@ -655,7 +655,61 @@ fn modern_lashes(q: vec2<f32>, px: f32, length_k: f32, seed: f32, upper: bool, m
     return vec3(smoothstep(px, -px, d), 0.0, rnd);
 }
 
+// Drips: ink running off the lid in thin streaks that end in a drop, like
+// tears. Uneven in length and spacing. With motion, each streak slowly
+// grows, its drop breaks off and falls, and it starts again. Meant for the
+// lower lid; on the upper one they rise instead.
+fn drips(q: vec2<f32>, px: f32, length_k: f32, seed: f32, upper: bool, motion: f32) -> vec3<f32> {
+    // Work as if on the lower lid, hanging down (+y).
+    let qm = select(q, vec2(q.x, -q.y), upper);
+    if (qm.y < 0.0) { return vec3(0.0); }
+    // The lid's arc (see sd_almond, scaled by 1.16), seen from below.
+    let hl = select(0.44, 0.62, upper);
+    let kl = (1.0 - hl * hl) / (2.0 * hl);
+    let radius = (kl + hl) * 1.16;
+    var d = 1e9;
+    var k_out = 0.0;
+    var rnd = 0.0;
+    for (var i = 0; i < 9; i++) {
+        let side = select(17.0, 0.0, upper);
+        let r = hash21(vec2(f32(i) + side, seed));
+        let r2 = hash21(vec2(f32(i) + side + 5.3, seed + 1.7));
+        // Some places stay dry.
+        if (r2 < 0.22) { continue; }
+        let x = mix(-0.74, 0.74, (f32(i) + 0.5) / 9.0) + (r - 0.5) * 0.07;
+        let y0 = sqrt(max(radius * radius - x * x, 0.0)) - kl * 1.16 - 0.012;
+        let full = length_k * (0.1 + 0.2 * r2) * (1.0 - 0.6 * x * x);
+        // Grow, break off, fall; static (fully grown) without motion.
+        let p = fract(u.time * motion * (0.05 + 0.05 * r) + r * 3.1);
+        let grow = select(1.0, smoothstep(0.0, 0.8, p), motion > 0.001);
+        let len = full * (0.35 + 0.65 * grow);
+        let tip = vec2(x, y0 + len);
+        let bulb = 0.022 + 0.018 * r2 * length_k;
+        // Streak: thick at the lid, thin before the drop.
+        let rel = qm - vec2(x, y0);
+        let t = clamp(rel.y / max(len, 1e-3), 0.0, 1.0);
+        let stem = length(vec2(rel.x, rel.y - t * len)) - mix(0.024, 0.006, pow(t, 0.7));
+        // The drop swells as the streak grows.
+        let drop_r = bulb * (0.6 + 0.4 * grow);
+        let db = length(qm - tip - vec2(0.0, drop_r * 0.6)) - drop_r;
+        var di = smin(stem, db, 0.03);
+        // After it breaks off, the drop falls and shrinks away.
+        if (motion > 0.001 && p > 0.8) {
+            let f = (p - 0.8) / 0.2;
+            let fall = tip + vec2(0.0, drop_r + f * f * 0.45);
+            di = min(di, length(qm - fall) - drop_r * (1.0 - f));
+        }
+        if (di < d) {
+            d = di;
+            k_out = clamp(rel.y / max(len + 2.0 * drop_r, 1e-3), 0.0, 1.0) * 0.5;
+            rnd = fract(r * 7.31 + r2);
+        }
+    }
+    return vec3(smoothstep(px, -px, d), k_out, rnd);
+}
+
 fn lash_side(style: f32, q: vec2<f32>, outer: f32, px: f32, length_k: f32, seed: f32, upper: bool, motion: f32) -> vec3<f32> {
+    if (style > 3.5) { return drips(q, px, length_k, seed, upper, motion); }
     if (style > 2.5) { return modern_lashes(q, px, length_k, seed, upper, motion); }
     if (style > 1.5) { return thorns(q, outer, px, length_k, seed, upper, motion); }
     if (style > 0.5) { return fine_lashes(q, outer, px, length_k, seed, upper, motion); }

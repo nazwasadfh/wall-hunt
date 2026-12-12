@@ -217,6 +217,10 @@ pub enum Lash {
     Thorns,
     /// Straight strokes of one width, slanted outward.
     Modern,
+    /// Ink running off the lid in streaks that end in a drop, like tears.
+    /// With `lash_motion` they grow, drip and start again. Meant for the
+    /// lower lid.
+    Drips,
 }
 
 impl Eye {
