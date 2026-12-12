@@ -385,7 +385,7 @@ lash_bottom_length = 1.0
 lash_accent = 0.2
 lash_motion = 1.0
 # The iris slides partly under the lids when it looks far aside.
-look_range = [0.62, 0.3]
+look_range = [0.56, 0.25]
 # Turn all the way only at the screen edge, not a quarter screen away.
 look_reach = 560.0
 
