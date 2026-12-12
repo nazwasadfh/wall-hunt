@@ -1,4 +1,4 @@
-//! GPU side: one pipeline that draws instanced quads with the engraving shader.
+//! GPU side: instanced quads drawn with the engraving shader, one pipeline per primitive kind.
 
 use anyhow::{Context, Result};
 use bytemuck::{Pod, Zeroable};
@@ -17,6 +17,12 @@ pub const KIND_HEART: u32 = 10;
 pub const KIND_EYE: u32 = 11;
 pub const KIND_WAVE: u32 = 12;
 pub const KIND_GLYPH: u32 = 13;
+
+/// Fragment entry point for each kind, in KIND_ order.
+const FS_ENTRIES: [&str; 14] = [
+    "fs_bg", "fs_branch", "fs_leaf", "fs_skull", "fs_ring", "fs_glow", "fs_bolt",
+    "fs_bone", "fs_streak", "fs_overlay", "fs_heart", "fs_eye", "fs_wave", "fs_glyph",
+];
 
 /// One drawn primitive. Field meaning of `p0`/`p1` depends on `kind`, see shader.wgsl.
 #[repr(C)]
@@ -55,7 +61,8 @@ pub struct Uniforms {
 pub struct Renderer {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
-    pipeline: wgpu::RenderPipeline,
+    /// One pipeline per kind, indexed by the KIND_ constants.
+    pipelines: Vec<wgpu::RenderPipeline>,
     ubuf: wgpu::Buffer,
     bind: wgpu::BindGroup,
     ibuf: wgpu::Buffer,
@@ -101,8 +108,8 @@ impl Renderer {
             0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Uint32, 4 => Float32,
             5 => Float32x4, 6 => Float32x4, 7 => Float32x4
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("engrave"),
+        let make = |entry: &str| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(entry),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
                 module: &module,
@@ -119,7 +126,7 @@ impl Renderer {
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some("fs"),
+                entry_point: Some(entry),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
@@ -130,9 +137,10 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
+        let pipelines = FS_ENTRIES.iter().map(|e| make(e)).collect();
         let icap = 4096;
         let ibuf = Self::make_ibuf(&device, icap);
-        Self { device, queue, pipeline, ubuf, bind, ibuf, icap }
+        Self { device, queue, pipelines, ubuf, bind, ibuf, icap }
     }
 
     fn make_ibuf(device: &wgpu::Device, cap: usize) -> wgpu::Buffer {
@@ -166,10 +174,20 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_vertex_buffer(0, self.ibuf.slice(..));
-            pass.draw(0..6, 0..insts.len() as u32);
+            // Each run of one kind is a draw call with that kind's pipeline, so
+            // the painting order stays the order of `insts`.
+            let mut start = 0;
+            while start < insts.len() {
+                let kind = insts[start].kind;
+                let end = insts[start..].iter().position(|i| i.kind != kind).map_or(insts.len(), |n| start + n);
+                if let Some(p) = self.pipelines.get(kind as usize) {
+                    pass.set_pipeline(p);
+                    pass.draw(0..6, start as u32..end as u32);
+                }
+                start = end;
+            }
         }
         self.queue.submit([enc.finish()]);
     }

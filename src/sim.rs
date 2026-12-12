@@ -1321,17 +1321,40 @@ impl World {
                         // Unwinds while it grows: a little extra spin early on.
                         let phase = self.t * r.speed / 360.0 * ticks + (1.0 - k) * ticks * 0.35;
                         let radius = r.radius * (0.35 + 0.65 * k);
-                        let ext = radius + r.tick_length * 2.0 + 4.0;
-                        o.push(
-                            KIND_RING,
-                            vec2(r.x, r.y),
-                            Vec2::X,
-                            Vec2::splat(ext),
-                            0.0,
-                            [radius, ticks, r.tick_length, phase],
-                            [r.arcs as f32, -self.t * r.speed.to_radians() * 0.6 - (1.0 - k) * 2.0, r.opacity * k, r.style as u32 as f32],
-                            1.0,
-                        );
+                        let tl = r.tick_length;
+                        let p0 = [radius, ticks, tl, phase];
+                        let p1 = [r.arcs as f32, -self.t * r.speed.to_radians() * 0.6 - (1.0 - k) * 2.0, r.opacity * k, r.style as u32 as f32];
+                        // Every ring style draws only in a band from
+                        // radius - 2.6 tl to radius + 0.75 tl (see shade_ring).
+                        // One square quad around the whole ring shaded mostly
+                        // empty pixels, which on a weak GPU cost more than the
+                        // ring itself. Instead the band is covered by `n`
+                        // rectangles, one per wedge; the shader keeps each
+                        // pixel only in its own wedge, so none is drawn twice.
+                        let pad = 6.0;
+                        let (r_in, r_out) = ((radius - tl * 2.6 - pad).max(0.0), radius + tl * 0.75 + pad);
+                        let n = (r_out / 12.0).ceil().clamp(12.0, 128.0);
+                        let wedge = TAU / n;
+                        let r_mid = (r_in + r_out) * 0.5;
+                        // Half-height also covers the sagitta of each wedge at the inner edge.
+                        let half = vec2(r_out * (wedge * 0.5).tan() + 1.0, (r_out - r_in) * 0.5 + r_in * (1.0 - (wedge * 0.5).cos()) + 1.0);
+                        let centre = vec2(r.x, r.y);
+                        for i in 0..n as u32 {
+                            // Wedge i spans turn fractions [i/n, (i+1)/n) as the
+                            // shader measures them: atan2 / TAU + 0.5.
+                            let ang = (i as f32 + 0.5) * wedge - PI;
+                            let radial = dir(ang);
+                            let axis = vec2(radial.y, -radial.x);
+                            // Seed: wedge count * 1024 + wedge index, exact in f32.
+                            let seed = n * 1024.0 + i as f32;
+                            o.push(KIND_RING, centre + radial * r_mid, axis, half, seed, p0, p1, 1.0);
+                            // The ring centre rides in the style slots that
+                            // shade_ring does not read (blur and tone).
+                            let c = centre + o.off;
+                            let s = &mut o.v.last_mut().unwrap().style;
+                            s[0] = c.x;
+                            s[3] = c.y;
+                        }
                     }
                     Item::Rays(r) => r.emit(&mut o, self.t),
                     Item::Arm(a) => a.emit(&mut o, self.t),

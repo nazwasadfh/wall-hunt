@@ -56,7 +56,7 @@ calm background.
 | Resolution | fixed 1920x1080 | any size, drawn at native resolution |
 | Interaction | none | parallax, the eye watches the cursor, branches bend away from it, a click sends a shockwave |
 | Theme | fixed colours | takes accent colours from the desktop theme |
-| CPU as wallpaper | video decode | about 2% of one core at 60 fps, about 0.5% paused (Intel Tiger Lake iGPU) |
+| CPU as wallpaper | video decode | about 3% of one core at 30 fps, 6% at 60 fps, about 0.5% paused (Intel Tiger Lake iGPU) |
 
 ## Build and install
 
@@ -247,15 +247,17 @@ The next section says what each change does, so you can redo it by hand.
 
 **`scripts/colors/switchwall.sh`**: the script the picker runs.
 
-- Defines `WALL_HUNT_BIN` (default `~/.local/bin/wall-hunt`) and
-  `WALL_HUNT_SOCKET` (`$XDG_RUNTIME_DIR/mpvpaper-wall-hunt.sock`).
+- Defines `WALL_HUNT_BIN` (default `~/.local/bin/wall-hunt`),
+  `WALL_HUNT_SOCKET` (`$XDG_RUNTIME_DIR/mpvpaper-wall-hunt.sock`) and
+  `WALL_HUNT_FPS` (default 30, so a weak integrated GPU does not run flat
+  out).
 - For a `.lwall` path, before the video branch:
   1. renders one frame with `wall-hunt render --time 8` to
      `~/.config/hypr/custom/scripts/mpvpaper_thumbnails/<name>.png`, at the
      monitor's size;
   2. sets `background.thumbnailPath` to that frame and
      `background.wallpaperPath` to the scene;
-  3. starts `wall-hunt daemon <scene> --ipc $WALL_HUNT_SOCKET --accent-from-ii --replace`
+  3. starts `wall-hunt daemon <scene> --fps $WALL_HUNT_FPS --ipc $WALL_HUNT_SOCKET --accent-from-ii --replace`
      with `setsid -f`, logging to `$XDG_RUNTIME_DIR/wall-hunt.log`;
   4. writes `~/.config/hypr/custom/scripts/__restore_video_wallpaper.sh`,
      which Illogical Impulse runs when Hyprland starts, so the scene comes
@@ -432,8 +434,8 @@ pointing down. Wider screens show more of the canvas at the sides.
 | `src/format.rs` | the `.lwall` chunk container: a MessagePack scene, deflated, with CRCs |
 | `src/sim.rs` | expands generators (trees, rays, particles), runs animation, springs and mouse interaction, and emits a list of primitives each frame |
 | `src/font.rs` | single-stroke vector font for engraved text |
-| `src/shader.wgsl` | draws every primitive as an instanced quad. The fragment shader evaluates a signed distance field for the shape and shades it with ink hatching whose line width follows the lighting, so everything looks engraved |
-| `src/render.rs` | the wgpu pipeline, for windows and for headless PNG output |
+| `src/shader.wgsl` | draws every primitive as an instanced quad. Each kind has its own fragment entry point, which evaluates a signed distance field for the shape and shades it with ink hatching whose line width follows the lighting, so everything looks engraved |
+| `src/render.rs` | one wgpu pipeline per primitive kind, drawn in runs in painting order, for windows and for headless PNG output |
 | `src/theme.rs` | accent colours: fixed, or read from Illogical Impulse, with fading |
 | `src/daemon.rs` | the layer-shell wallpaper daemon: one surface per monitor, frame callbacks, Hyprland cursor, mpv-style IPC, pid file |
 | `src/preview.rs` | the winit preview window |

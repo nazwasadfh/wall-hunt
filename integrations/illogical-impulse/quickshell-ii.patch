@@ -175,7 +175,7 @@ index 2aab8df..9196134 100755
  
  apply_anyterm() {
 diff --git a/scripts/colors/switchwall.sh b/scripts/colors/switchwall.sh
-index 131ae81..68d9f73 100755
+index 131ae81..e55a59f 100755
 --- a/scripts/colors/switchwall.sh
 +++ b/scripts/colors/switchwall.sh
 @@ -95,6 +95,8 @@ apply_named_qt() {
@@ -187,7 +187,7 @@ index 131ae81..68d9f73 100755
      if [ -f "$SHELL_CONFIG_FILE" ] && [ "$(jq -r '.background.collage.enable // false' "$SHELL_CONFIG_FILE")" == "true" ]; then
          return
      fi
-@@ -148,6 +150,35 @@ VIDEO_OPTS="no-audio loop hwdec=auto scale=bilinear interpolation=no video-sync=
+@@ -148,6 +150,37 @@ VIDEO_OPTS="no-audio loop hwdec=auto scale=bilinear interpolation=no video-sync=
  MPV_SOCKET_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
  MPV_SOCKET_PREFIX="$MPV_SOCKET_DIR/mpvpaper-"
  
@@ -195,13 +195,15 @@ index 131ae81..68d9f73 100755
 +# Its daemon answers mpv's IPC for `pause`, so LiveWallpaper.qml controls it too.
 +WALL_HUNT_BIN="${WALL_HUNT_BIN:-$HOME/.local/bin/wall-hunt}"
 +WALL_HUNT_SOCKET="${MPV_SOCKET_PREFIX}wall-hunt.sock"
++# Frame rate cap. 30 keeps a weak integrated GPU from running flat out.
++WALL_HUNT_FPS="${WALL_HUNT_FPS:-30}"
 +
 +is_live_scene() {
 +    [[ "${1##*.}" == "lwall" ]]
 +}
 +
 +start_wall_hunt() {
-+    setsid -f "$WALL_HUNT_BIN" daemon "$1" --ipc "$WALL_HUNT_SOCKET" --accent-from-ii --replace \
++    setsid -f "$WALL_HUNT_BIN" daemon "$1" --fps "$WALL_HUNT_FPS" --ipc "$WALL_HUNT_SOCKET" --accent-from-ii --replace \
 +        > "${XDG_RUNTIME_DIR:-/tmp}/wall-hunt.log" 2>&1
 +}
 +
@@ -213,7 +215,7 @@ index 131ae81..68d9f73 100755
 +# Time: $(date)
 +
 +pkill -f -9 mpvpaper
-+setsid -f "$WALL_HUNT_BIN" daemon "$scene_path" --ipc "$WALL_HUNT_SOCKET" --accent-from-ii --replace \\
++setsid -f "$WALL_HUNT_BIN" daemon "$scene_path" --fps "$WALL_HUNT_FPS" --ipc "$WALL_HUNT_SOCKET" --accent-from-ii --replace \\
 +    > "\${XDG_RUNTIME_DIR:-/tmp}/wall-hunt.log" 2>&1
 +EOF
 +    mv "$RESTORE_SCRIPT.tmp" "$RESTORE_SCRIPT"
@@ -223,7 +225,7 @@ index 131ae81..68d9f73 100755
  is_video() {
      local extension="${1##*.}"
      [[ "$extension" == "mp4" || "$extension" == "webm" || "$extension" == "mkv" || "$extension" == "avi" || "$extension" == "mov" ]] && return 0 || return 1
-@@ -155,6 +186,7 @@ is_video() {
+@@ -155,6 +188,7 @@ is_video() {
  
  kill_existing_mpvpaper() {
      pkill -f -9 mpvpaper || true
@@ -231,7 +233,7 @@ index 131ae81..68d9f73 100755
  }
  
  create_restore_script() {
-@@ -241,7 +273,30 @@ switch() {
+@@ -241,7 +275,30 @@ switch() {
              kill_existing_mpvpaper
          fi
  

@@ -21,8 +21,8 @@ struct Uniforms {
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
 // Size of one output pixel in canvas units for the current fragment. Used for
-// anti-aliasing instead of fwidth(), which is not allowed in the non-uniform
-// control flow of the per-kind switch below.
+// anti-aliasing instead of fwidth(), which is not allowed in non-uniform
+// control flow, such as after a discard.
 var<private> g_px: f32;
 
 struct Inst {
@@ -746,12 +746,20 @@ fn shade_ring(in: VOut, px: f32) -> vec4<f32> {
     let radius = in.p0.x;
     let ticks = in.p0.y;
     let tl = in.p0.z;
-    let r = length(in.local);
-    // The ring quad is a square, but every style draws only within this
-    // band around the radius: skip the rest before the costly atan2.
+    // The ring comes as one rectangle per wedge of its band (see sim.rs).
+    // Measure from the ring centre (style.xw) using the pixel position, not
+    // the interpolated `world`, so neighbouring wedges agree exactly on
+    // which of them owns a pixel.
+    let q = (in.pos.xy - u.res * 0.5) / u.scale - in.style.xw;
+    let r = length(q);
+    // Every style draws only within this band around the radius.
     if (r < radius - tl * 2.6 - 2.0 * px || r > radius + tl * 0.75 + 2.0 * px) { discard; }
-    let a = atan2(in.local.y, in.local.x);
+    let a = atan2(q.y, q.x);
     let turn = a / (2.0 * PI) + 0.5;
+    let wedges = floor(in.seed / 1024.0);
+    let wedge = in.seed - wedges * 1024.0;
+    // Clamped: PI is a hair below pi, so turn can dip just under 0 at -pi.
+    if (min(floor(clamp(turn, 0.0, 1.0) * wedges), wedges - 1.0) != wedge) { discard; }
     let idx = turn * ticks + in.p0.w;
     let style = in.p1.w;
     // Angular anti-aliasing width, in units of one tick cell.
@@ -857,25 +865,106 @@ fn shade_overlay(in: VOut) -> vec4<f32> {
     return vec4(tint_with(vec3(light), u.accent2.rgb, 0.8), dark);
 }
 
+// One fragment entry point per kind, each with its own pipeline. A single
+// shader with a switch over every kind ran each fragment with the register
+// budget of the heaviest kind (the eye, the skull), which made even the
+// full-screen background slow on integrated GPUs. Entry names are fs_<kind>;
+// render.rs keeps the same order as the KIND_ constants.
+
 @fragment
-fn fs(in: VOut) -> @location(0) vec4<f32> {
+fn fs_bg(in: VOut) -> @location(0) vec4<f32> {
     let px = 1.0 / u.scale;
     g_px = px;
-    switch in.kind {
-        case KIND_BG: { return shade_bg(in); }
-        case KIND_BRANCH: { return shade_branch(in, px); }
-        case KIND_LEAF: { return shade_leaf(in, px); }
-        case KIND_SKULL: { return shade_skull(in, px); }
-        case KIND_RING: { return shade_ring(in, px); }
-        case KIND_GLOW: { return shade_glow(in); }
-        case KIND_BOLT: { return shade_bolt(in, px); }
-        case KIND_BONE: { return shade_bone(in, px); }
-        case KIND_STREAK: { return shade_streak(in, px); }
-        case KIND_OVERLAY: { return shade_overlay(in); }
-        case KIND_HEART: { return shade_heart(in, px); }
-        case KIND_EYE: { return shade_eye(in, px); }
-        case KIND_WAVE: { return shade_wave(in, px); }
-        case KIND_GLYPH: { return shade_glyph(in, px); }
-        default: { discard; }
-    }
+    return shade_bg(in);
+}
+
+@fragment
+fn fs_branch(in: VOut) -> @location(0) vec4<f32> {
+    let px = 1.0 / u.scale;
+    g_px = px;
+    return shade_branch(in, px);
+}
+
+@fragment
+fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
+    let px = 1.0 / u.scale;
+    g_px = px;
+    return shade_leaf(in, px);
+}
+
+@fragment
+fn fs_skull(in: VOut) -> @location(0) vec4<f32> {
+    let px = 1.0 / u.scale;
+    g_px = px;
+    return shade_skull(in, px);
+}
+
+@fragment
+fn fs_ring(in: VOut) -> @location(0) vec4<f32> {
+    let px = 1.0 / u.scale;
+    g_px = px;
+    return shade_ring(in, px);
+}
+
+@fragment
+fn fs_glow(in: VOut) -> @location(0) vec4<f32> {
+    let px = 1.0 / u.scale;
+    g_px = px;
+    return shade_glow(in);
+}
+
+@fragment
+fn fs_bolt(in: VOut) -> @location(0) vec4<f32> {
+    let px = 1.0 / u.scale;
+    g_px = px;
+    return shade_bolt(in, px);
+}
+
+@fragment
+fn fs_bone(in: VOut) -> @location(0) vec4<f32> {
+    let px = 1.0 / u.scale;
+    g_px = px;
+    return shade_bone(in, px);
+}
+
+@fragment
+fn fs_streak(in: VOut) -> @location(0) vec4<f32> {
+    let px = 1.0 / u.scale;
+    g_px = px;
+    return shade_streak(in, px);
+}
+
+@fragment
+fn fs_overlay(in: VOut) -> @location(0) vec4<f32> {
+    let px = 1.0 / u.scale;
+    g_px = px;
+    return shade_overlay(in);
+}
+
+@fragment
+fn fs_heart(in: VOut) -> @location(0) vec4<f32> {
+    let px = 1.0 / u.scale;
+    g_px = px;
+    return shade_heart(in, px);
+}
+
+@fragment
+fn fs_eye(in: VOut) -> @location(0) vec4<f32> {
+    let px = 1.0 / u.scale;
+    g_px = px;
+    return shade_eye(in, px);
+}
+
+@fragment
+fn fs_wave(in: VOut) -> @location(0) vec4<f32> {
+    let px = 1.0 / u.scale;
+    g_px = px;
+    return shade_wave(in, px);
+}
+
+@fragment
+fn fs_glyph(in: VOut) -> @location(0) vec4<f32> {
+    let px = 1.0 / u.scale;
+    g_px = px;
+    return shade_glyph(in, px);
 }
