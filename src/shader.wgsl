@@ -634,7 +634,11 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     let lash_style = in.p1.z;
     var lash = 0.0;
     var lash_k = 0.0;
-    if (lash_style > 2.5) {
+    if (lash_style > 3.5) {
+        let th = thorns(q, outer, px, in.p1.w, in.seed) * step(q.y, 0.0);
+        lash = th.x;
+        lash_k = th.y;
+    } else if (lash_style > 2.5) {
         let m = modern_lashes(q, outer, px, in.p1.w);
         lash = m.x;
         lash_k = m.y;

@@ -370,12 +370,13 @@ impl EyeRt {
         // Overshoots on the way in and out: a hard pop rather than a fade.
         let size = self.cfg.size * (0.45 + 0.55 * show + 0.22 * (PI * show).sin());
         let tall = self.cfg.lashes && self.cfg.lash_style != LashStyle::Fine;
-        // 0 none, 1 fine, 2 thorns, 3 modern, as the shader expects.
+        // 0 none, 1 fine, 2 thorns, 3 modern, 4 thorns on top only, as the shader expects.
         let lashes = match (self.cfg.lashes, self.cfg.lash_style) {
             (false, _) => 0.0,
             (true, LashStyle::Fine) => 1.0,
             (true, LashStyle::Thorns) => 2.0,
             (true, LashStyle::Modern) => 3.0,
+            (true, LashStyle::ThornsUp) => 4.0,
         };
         o.push(
             KIND_EYE,
