@@ -391,6 +391,8 @@ lash_motion = 1.0
 look_range = [0.56, 0.25]
 # Turn all the way only at the screen edge, not a quarter screen away.
 look_reach = 560.0
+# Pupil size with the cursor far away (default 0.9).
+pupil_max = 0.7
 
 # Ambient storm in the distance. Clicks do not trigger it.
 [[layer.element]]

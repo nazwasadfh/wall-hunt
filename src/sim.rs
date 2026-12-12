@@ -351,7 +351,8 @@ impl EyeRt {
         let near = w.presence * smoothstep(self.cfg.size * 6.0, self.cfg.size * 0.4, to.length()).powf(0.8);
         let near = if w.gaze.is_some() { 0.0 } else { near };
         // A focused terminal widens it: the eye is reading.
-        let pupil_goal = 0.9 - near * 0.8 + w.dilate * 0.3;
+        let wide = self.cfg.pupil_max.clamp(0.1, 1.0);
+        let pupil_goal = wide - near * (wide - 0.1) + w.dilate * 0.3;
         self.pupil += (pupil_goal - self.pupil) * (1.0 - (-dt * 3.0).exp());
 
         self.blink_age += dt;

@@ -192,6 +192,9 @@ pub struct Eye {
     /// fully already a quarter screen away. 560 spreads the motion over
     /// the whole screen for an eye in the middle.
     pub look_reach: f32,
+    /// Pupil size with the cursor far away, 0..1 of the iris (it narrows
+    /// to 0.1 as the cursor comes close).
+    pub pupil_max: f32,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -436,7 +439,7 @@ impl Default for Heart {
 
 impl Default for Eye {
     fn default() -> Self {
-        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0], pupil_text: String::new(), text_scale: 1.0, lashes: true, lash_style: LashStyle::Fine, lash_length: 1.0, lash_top: None, lash_bottom: None, lash_top_length: None, lash_bottom_length: None, lash_accent: 0.0, lash_accent_shuffle: 0.0, lash_motion: 0.0, look_range: [0.45, 0.16], look_reach: 0.0 }
+        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0], pupil_text: String::new(), text_scale: 1.0, lashes: true, lash_style: LashStyle::Fine, lash_length: 1.0, lash_top: None, lash_bottom: None, lash_top_length: None, lash_bottom_length: None, lash_accent: 0.0, lash_accent_shuffle: 0.0, lash_motion: 0.0, look_range: [0.45, 0.16], look_reach: 0.0, pupil_max: 0.9 }
     }
 }
 
