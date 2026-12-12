@@ -380,25 +380,42 @@ impl EyeRt {
         let open = (1.0 - (PI * b).sin().max(0.0).powf(0.6)) * smoothstep(0.45, 0.9, show);
         // Overshoots on the way in and out: a hard pop rather than a fade.
         let size = self.cfg.size * (0.45 + 0.55 * show + 0.22 * (PI * show).sin());
-        let tall = self.cfg.lashes && self.cfg.lash_style != LashStyle::Fine;
-        // 0 none, 1 fine, 2 thorns, 3 modern, 4 thorns on top only, as the shader expects.
-        let lashes = match (self.cfg.lashes, self.cfg.lash_style) {
-            (false, _) => 0.0,
-            (true, LashStyle::Fine) => 1.0,
-            (true, LashStyle::Thorns) => 2.0,
-            (true, LashStyle::Modern) => 3.0,
-            (true, LashStyle::ThornsUp) => 4.0,
+        let ((top, top_len), (bottom, bottom_len)) = self.cfg.lash_sides();
+        let code = |l: Lash| match l {
+            Lash::None => 0.0,
+            Lash::Fine => 1.0,
+            Lash::Thorns => 2.0,
+            Lash::Modern => 3.0,
         };
+        // Packed for the shader: style codes top + 8 * bottom, and lengths
+        // as top in thousandths plus bottom / 4 in the fraction.
+        let styles = code(top) + 8.0 * code(bottom);
+        let (top_len, bottom_len) = (top_len.min(4.0), bottom_len.min(3.9));
+        let lengths = (top_len * 1000.0).round() + bottom_len / 4.0;
+        // Room for the lashes: thorns and modern ones reach far off the lid.
+        let half_h = [
+            0.85,
+            if matches!(top, Lash::Thorns | Lash::Modern) { 0.8 + 0.42 * top_len } else { 0.0 },
+            if bottom != Lash::None { 0.6 + 0.3 * bottom_len } else { 0.0 },
+        ]
+        .into_iter()
+        .fold(0.0f32, f32::max);
         o.push(
             KIND_EYE,
             vec2(self.cfg.x, self.cfg.y),
             dir(self.cfg.rotation.to_radians()),
-            // Thorns and modern lashes reach far above the lid.
-            vec2(size * 1.3, size * if tall { 0.8 + 0.42 * self.cfg.lash_length.max(0.0) } else { 0.85 })
-                + Vec2::splat(o.blur + 2.0),
+            vec2(size * 1.3, size * half_h) + Vec2::splat(o.blur + 2.0),
             self.cfg.seed as f32 * 0.37,
             [size, open, self.iris().x, self.iris().y],
-            [self.pupil, if self.text.is_empty() { 0.0 } else { 1.0 }, lashes, self.cfg.lash_length.max(0.0)],
+            [
+                // Lash motion in hundredths, packed above the pupil (< 4).
+                self.pupil.clamp(0.0, 3.9) + 4.0 * (self.cfg.lash_motion.clamp(0.0, 10.0) * 100.0).round(),
+                // Accented share in thousandths, packed above the text flag.
+                if self.text.is_empty() { 0.0 } else { 1.0 }
+                    + 2.0 * (self.cfg.lash_accent.clamp(0.0, 1.0) * 1000.0).round(),
+                styles,
+                lengths,
+            ],
             smoothstep(0.0, 0.3, show),
         );
         self.emit_text(o, open, size);

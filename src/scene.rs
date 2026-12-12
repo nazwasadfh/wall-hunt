@@ -159,12 +159,26 @@ pub struct Eye {
     pub pupil_text: String,
     /// Size of that text relative to the space inside the iris.
     pub text_scale: f32,
-    /// Draw lashes around the lids.
+    /// Draw lashes around the lids. Older, shared setting: `lash_top` and
+    /// `lash_bottom` override it.
     pub lashes: bool,
-    /// How they look.
+    /// How they look (older, shared setting).
     pub lash_style: LashStyle,
-    /// Lash length multiplier, about 0.5..1.5.
+    /// Lash length multiplier, about 0.5..1.5, for both lids unless
+    /// `lash_top_length` or `lash_bottom_length` is set.
     pub lash_length: f32,
+    /// Lashes on the upper lid. Unset: from `lashes` and `lash_style`.
+    pub lash_top: Option<Lash>,
+    /// Lashes on the lower lid. Unset: from `lashes` and `lash_style`.
+    pub lash_bottom: Option<Lash>,
+    pub lash_top_length: Option<f32>,
+    pub lash_bottom_length: Option<f32>,
+    /// Share of lashes, picked at random, drawn brighter in the accent
+    /// colour: 0 none, 0.2 about every fifth, 1 all.
+    pub lash_accent: f32,
+    /// How much the lashes sway, as in a slow breeze: 0 still, 1 default,
+    /// up to about 3.
+    pub lash_motion: f32,
     /// How far the iris travels (x, y), in eye half widths. The default
     /// keeps it inside the opening; larger values let it slide partly
     /// under the lids, for example [0.62, 0.3].
@@ -188,8 +202,39 @@ pub enum LashStyle {
     /// Thorns on the upper lid only.
     ThornsUp,
     /// Clean, evenly spaced straight strokes of one width with round ends,
-    /// fanning out from the upper lid. Symmetric, no randomness.
+    /// slanted outward. Symmetric, no randomness.
     Modern,
+}
+
+/// Lashes on one lid.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Lash {
+    None,
+    /// Thin, soft strokes.
+    Fine,
+    /// Sharp spikes hooking outward, uneven in length.
+    Thorns,
+    /// Straight strokes of one width, slanted outward.
+    Modern,
+}
+
+impl Eye {
+    /// Lashes on the (upper, lower) lid, with the older shared settings
+    /// filling in what `lash_top` and `lash_bottom` leave unset.
+    pub fn lash_sides(&self) -> ((Lash, f32), (Lash, f32)) {
+        let (top, bottom) = match (self.lashes, self.lash_style) {
+            (false, _) => (Lash::None, Lash::None),
+            (true, LashStyle::Fine) => (Lash::Fine, Lash::None),
+            (true, LashStyle::Thorns) => (Lash::Thorns, Lash::Thorns),
+            (true, LashStyle::ThornsUp) => (Lash::Thorns, Lash::None),
+            (true, LashStyle::Modern) => (Lash::Modern, Lash::None),
+        };
+        (
+            (self.lash_top.unwrap_or(top), self.lash_top_length.unwrap_or(self.lash_length).max(0.0)),
+            (self.lash_bottom.unwrap_or(bottom), self.lash_bottom_length.unwrap_or(self.lash_length).max(0.0)),
+        )
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -384,7 +429,7 @@ impl Default for Heart {
 
 impl Default for Eye {
     fn default() -> Self {
-        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0], pupil_text: String::new(), text_scale: 1.0, lashes: true, lash_style: LashStyle::Fine, lash_length: 1.0, look_range: [0.45, 0.16], look_reach: 0.0 }
+        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0], pupil_text: String::new(), text_scale: 1.0, lashes: true, lash_style: LashStyle::Fine, lash_length: 1.0, lash_top: None, lash_bottom: None, lash_top_length: None, lash_bottom_length: None, lash_accent: 0.0, lash_motion: 0.0, look_range: [0.45, 0.16], look_reach: 0.0 }
     }
 }
 

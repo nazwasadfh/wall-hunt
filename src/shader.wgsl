@@ -563,60 +563,103 @@ fn sd_almond(q: vec2<f32>, up: f32, lo: f32) -> f32 {
     return max(du, dl);
 }
 
-// Aggressive lashes: sharp spikes that taper to a point and hook outward
-// like claws, long and uneven on the upper lid, short on the lower one.
-// `outer` is the distance outside the lid skin. Returns (coverage, how far
-// along the spike, 0 base .. 1 tip).
-fn thorns(q: vec2<f32>, outer: f32, px: f32, length_k: f32, seed: f32) -> vec2<f32> {
-    if (outer < -0.01) { return vec2(0.0); }
-    let upper = q.y < 0.0;
+// Lashes. Each style is drawn for one lid at a time: `upper` picks the lid.
+// `outer` is the distance outside the lid skin, `motion` how much they sway.
+// Each returns (coverage, how far along the lash 0 base .. 1 tip, a random
+// number per lash for accents).
+
+// Sideways sway, in eye units, at distance `h` from the lid: a slow wave
+// that runs along the lid, bending the tips most.
+fn lash_sway(x: f32, h: f32, motion: f32, upper: bool) -> f32 {
+    let phase = u.time * 1.6 - x * 2.2 + select(1.7, 0.0, upper);
+    return motion * 0.04 * (sin(phase) + 0.35 * sin(phase * 2.3 + 0.8)) * h * h / 0.09;
+}
+
+// Fine lashes: many thin, soft strokes that curve outward, uneven in length.
+fn fine_lashes(q: vec2<f32>, outer: f32, px: f32, length_k: f32, seed: f32, upper: bool, motion: f32) -> vec3<f32> {
+    // On the lower lid, work in mirrored coordinates.
+    let qm = select(vec2(q.x, -q.y), q, upper);
+    if (qm.y > 0.0 || outer < 0.0) { return vec3(0.0); }
+    let zone = select(sd_almond(qm / 1.22, 0.58, 0.2), sd_almond(qm / 1.22, 0.78, 0.2), upper) * 1.22;
+    let n = select(11.0, 15.0, upper);
+    let t = (q.x + lash_sway(q.x, outer, motion, upper)) * n + outer * outer * 40.0 * sign(q.x) + outer * 3.0 * q.x;
+    let r = hash21(vec2(floor(t) + select(17.0, 0.0, upper), seed));
+    let len = 0.16 * select(0.6, 1.0, upper) * length_k * (1.0 - q.x * q.x) * (0.6 + 0.4 * r);
+    let k = clamp(outer / max(len, 1e-3), 0.0, 1.0);
+    let w = 0.14 * (1.0 - k);
+    let aa = px * n;
+    let cov = smoothstep(w + aa, w - aa, abs(fract(t) - 0.5)) * step(outer, len) * step(zone, 0.0);
+    return vec3(cov, 0.0, fract(r * 7.31));
+}
+
+// Thorns: sharp spikes that taper to a point and hook outward like claws,
+// long and uneven on the upper lid, short on the lower one.
+fn thorns(q: vec2<f32>, outer: f32, px: f32, length_k: f32, seed: f32, upper: bool, motion: f32) -> vec3<f32> {
+    if (outer < -0.01 || (q.y < 0.0) != upper) { return vec3(0.0); }
     let n = select(8.0, 11.0, upper);
     // Smooth sign of x: the sweep grows toward the corners, none in the middle.
     let sx = clamp(q.x * 3.0, -1.0, 1.0);
     let h = max(outer, 0.0);
     // Bend outward with distance from the lid, more and more: a hook.
-    let t = (q.x + h * (0.8 * q.x + sx * h * 1.6)) * n + select(0.5, 0.0, upper);
+    let t = (q.x + h * (0.8 * q.x + sx * h * 1.6) + lash_sway(q.x, h, motion, upper)) * n + select(0.5, 0.0, upper);
     let id = floor(t);
     let r = hash21(vec2(id + select(31.0, 0.0, upper), seed));
     // Uneven: mostly mid length, now and then a long one.
     var len = 0.12 + 0.2 * r + select(0.0, 0.14, r > 0.82);
     len *= select(0.4, 1.0, upper) * length_k * (1.0 - 0.7 * q.x * q.x);
     let k = h / max(len, 1e-3);
-    if (k >= 1.0) { return vec2(0.0); }
+    if (k >= 1.0) { return vec3(0.0); }
     // Wide at the base, so the spikes stand shoulder to shoulder, and a
     // straight taper to a needle point.
     let w = 0.4 * pow(1.0 - k, 1.25);
     let aa = px * n * 1.3;
     let f = abs(fract(t) - 0.5);
     let cov = smoothstep(w + aa, w - aa, f) * smoothstep(-0.01, 0.005, outer);
-    return vec2(cov, k);
+    return vec3(cov, k, fract(r * 7.31));
 }
 
 // Modern lashes: straight strokes of one width with round ends, evenly
-// spaced along the upper lid and slanted: nearly parallel diagonals on each
-// half (\\\\ on the left, //// on the right), with no upright one in the
-// middle. Symmetric, no randomness. Returns (coverage, 0) so they do not dim.
-fn modern_lashes(q: vec2<f32>, outer: f32, px: f32, length_k: f32) -> vec2<f32> {
-    if (q.y > 0.1 || outer < -0.02) { return vec2(0.0); }
-    // The upper arc of the lid skin (see sd_almond, scaled by 1.16).
-    let ku = (1.0 - 0.62 * 0.62) / (2.0 * 0.62);
-    let center = vec2(0.0, ku * 1.16);
-    let radius = (ku + 0.62) * 1.16;
-    let th_max = 0.88;
+// spaced along the lid and slanted: nearly parallel diagonals on each half,
+// with no upright one in the middle. Symmetric. Shorter on the lower lid.
+fn modern_lashes(q: vec2<f32>, px: f32, length_k: f32, seed: f32, upper: bool, motion: f32) -> vec3<f32> {
+    // On the lower lid, mirror it so the lid is an upper arc again.
+    let qm = select(vec2(q.x, -q.y), q, upper);
+    if (qm.y > 0.1) { return vec3(0.0); }
+    // The lid's arc (see sd_almond, scaled by 1.16).
+    let hl = select(0.44, 0.62, upper);
+    let kl = (1.0 - hl * hl) / (2.0 * hl);
+    let center = vec2(0.0, kl * 1.16);
+    let radius = (kl + hl) * 1.16;
+    // Spread over about 80% of the arc, corner to corner.
+    let th_max = 0.79 * asin(min(1.16 / radius, 1.0));
+    let len_k = length_k * select(0.6, 1.0, upper);
     let w = 0.0085;
     var d = 1e9;
+    var rnd = 0.0;
     for (var i = 0; i < 12; i++) {
         let s = (f32(i) - 5.5) / 5.5;
         let th = s * th_max;
         let n = vec2(sin(th), -cos(th));
         // Mostly one slant per half, only a little of the lid's curve.
-        let ang = sign(s) * 0.62 + th * 0.45;
+        let sway = motion * 0.16 * sin(u.time * 1.6 - s * 2.2 + select(1.7, 0.0, upper));
+        let ang = sign(s) * 0.62 + th * 0.45 + sway;
         let dir = vec2(sin(ang), -cos(ang));
-        let len = 0.15 * length_k * (0.6 + 0.4 * cos(abs(s) * 1.5707963));
+        let len = 0.15 * len_k * (0.6 + 0.4 * cos(abs(s) * 1.5707963));
         let a = center + n * (radius + 0.012);
-        d = min(d, sd_segment(q, a, a + dir * len) - w);
+        let di = sd_segment(qm, a, a + dir * len) - w;
+        if (di < d) {
+            d = di;
+            rnd = hash21(vec2(f32(i) + select(13.0, 0.0, upper), seed));
+        }
     }
-    return vec2(smoothstep(px, -px, d), 0.0);
+    return vec3(smoothstep(px, -px, d), 0.0, rnd);
+}
+
+fn lash_side(style: f32, q: vec2<f32>, outer: f32, px: f32, length_k: f32, seed: f32, upper: bool, motion: f32) -> vec3<f32> {
+    if (style > 2.5) { return modern_lashes(q, px, length_k, seed, upper, motion); }
+    if (style > 1.5) { return thorns(q, outer, px, length_k, seed, upper, motion); }
+    if (style > 0.5) { return fine_lashes(q, outer, px, length_k, seed, upper, motion); }
+    return vec3(0.0);
 }
 
 fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
@@ -626,37 +669,29 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     let open = clamp(in.p0.y, 0.0, 1.0);
     // Iris centre in eye units (the look direction times look_range).
     let ic = in.p0.zw;
-    let pupil = in.p1.x;
+    // Packed with the pupil: lash motion in hundredths, above 4.
+    let lash_motion = floor(in.p1.x / 4.0) / 100.0;
+    let pupil = in.p1.x - floor(in.p1.x / 4.0) * 4.0;
+    // Packed with the text flag: the share of accented lashes in thousandths.
+    let lash_accent = floor(in.p1.y / 2.0) / 1000.0;
     // Lettering replaces the pupil (drawn as separate KIND_GLYPH strokes).
-    let has_text = in.p1.y > 0.5;
+    let has_text = in.p1.y - floor(in.p1.y / 2.0) * 2.0 > 0.5;
 
     // Lid skin around the opening, and lashes around it.
     let outer = sd_almond(q / 1.16, 0.62, 0.44) * 1.16;
-    let lash_style = in.p1.z;
-    var lash = 0.0;
-    var lash_k = 0.0;
-    if (lash_style > 3.5) {
-        let th = thorns(q, outer, px, in.p1.w, in.seed) * step(q.y, 0.0);
-        lash = th.x;
-        lash_k = th.y;
-    } else if (lash_style > 2.5) {
-        let m = modern_lashes(q, outer, px, in.p1.w);
-        lash = m.x;
-        lash_k = m.y;
-    } else if (lash_style > 1.5) {
-        let th = thorns(q, outer, px, in.p1.w, in.seed);
-        lash = th.x;
-        lash_k = th.y;
-    } else if (lash_style > 0.5) {
-        let lash_zone = sd_almond(q / 1.22, 0.78, 0.2) * 1.22;
-        let lash_t = q.x * 15.0 + outer * outer * 40.0 * sign(q.x) + outer * 3.0 * q.x;
-        let lash_len = 0.16 * in.p1.w * (1.0 - q.x * q.x) * (0.6 + 0.4 * hash21(vec2(floor(lash_t), in.seed)));
-        let k = clamp(outer / max(lash_len, 1e-3), 0.0, 1.0);
-        let lash_w = 0.14 * (1.0 - k);
-        let lash_aa = px * 15.0;
-        lash = smoothstep(lash_w + lash_aa, lash_w - lash_aa, abs(fract(lash_t) - 0.5)) * step(0.0, outer)
-             * step(outer, lash_len) * step(q.y, 0.0) * step(lash_zone, 0.0);
-    }
+    // Unpack the lid styles and lengths (see EyeRt::emit).
+    let styles = in.p1.z;
+    let style_bottom = floor(styles / 8.0 + 0.01);
+    let style_top = styles - style_bottom * 8.0;
+    let len_top = floor(in.p1.w) / 1000.0;
+    let len_bottom = fract(in.p1.w) * 4.0;
+    let lt = lash_side(style_top, q, outer, px, len_top, in.seed, true, lash_motion);
+    let lb = lash_side(style_bottom, q, outer, px, len_bottom, in.seed, false, lash_motion);
+    let top_wins = lt.x >= lb.x;
+    let lash = max(lt.x, lb.x);
+    let lash_k = select(lb.y, lt.y, top_wins);
+    // Some lashes, picked at random, carry the accent colour.
+    let lash_hot = step(select(lb.z, lt.z, top_wins), lash_accent) * step(0.0001, lash_accent);
 
     let soft = max(px, in.style.x / size);
     let cov_skin = coverage(outer, soft);
@@ -733,8 +768,10 @@ fn shade_eye(in: VOut, px_world: f32) -> vec4<f32> {
     out = vec4(tint(out.rgb, 0.45), out.a);
     out = vec4(tint_vivid(out.rgb * (1.0 + 0.15 * iris_m * in_open * u.accent.w), iris_m * in_open, 1.3), out.a);
     // Lashes are light strokes against the dark background.
-    // Thorns dim toward their tips.
-    let lash_col = mix(u.paper.rgb, u.bg.rgb, in.style.y) * 0.9 * (1.0 - 0.45 * lash_k);
+    // Thorns dim toward their tips; accented lashes are brighter and take
+    // the theme colour.
+    var lash_col = mix(u.paper.rgb, u.bg.rgb, in.style.y) * 0.9 * (1.0 - 0.45 * lash_k);
+    lash_col = mix(lash_col, tint_vivid(lash_col * 1.35, 1.0, 1.6), lash_hot);
     let la = lash * (1.0 - cov_skin) * in.style.z;
     out = vec4(out.rgb + lash_col * la, out.a + la);
     return out;
