@@ -7,10 +7,15 @@
 //! socket, where the text ends; for any other terminal (or a kitty without
 //! a socket) it falls back to the lower left part of the window.
 //!
+//! While a password is being typed in the focused terminal (sudo, su,
+//! passwd, ssh, ...), the eye shuts: it does not peek. See `password_prompt`.
+//!
 //! Settings live in `$XDG_CONFIG_HOME/wall-hunt/config.toml`, section
 //! `[terminal]`, and are read again whenever that file changes.
 
 use std::io::{Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::io::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -51,6 +56,8 @@ pub struct Config {
     /// kitty's remote control socket. `{pid}` is replaced with the pid of
     /// the focused kitty; a relative path is taken from $XDG_RUNTIME_DIR.
     pub kitty_socket: String,
+    /// Shut the eye while the focused terminal asks for a password.
+    pub close_on_password: bool,
 }
 
 impl Default for Config {
@@ -63,6 +70,7 @@ impl Default for Config {
             pupil: 1.0,
             poll: 0.25,
             kitty_socket: "kitty-{pid}".into(),
+            close_on_password: true,
         }
     }
 }
@@ -93,6 +101,8 @@ pub struct Spot {
     pub idle: f32,
     /// Pupil widening, from `Config::pupil`.
     pub dilate: f32,
+    /// The terminal is asking for a password: the eye shuts.
+    pub shut: bool,
 }
 
 #[derive(Default)]
@@ -173,12 +183,15 @@ fn find(hypr: &Path, cfg: &Config, warned_kitty: &mut bool) -> Option<Spot> {
     }
     let (x, y, w, h) = win.rect;
     let fallback = (x + w * 0.15, y + h * 0.88);
+    // The program in the focused kitty window, when kitty tells.
+    let mut inner = None;
     let at = match cfg.look_at {
         Target::Window => fallback,
         target => {
             let sock = kitty_socket(&cfg.kitty_socket, win.pid);
             match kitty_cell(&sock, target) {
-                Ok((col, row, cols, rows)) => {
+                Ok(((col, row, cols, rows), pid)) => {
+                    inner = pid;
                     let cx = x + w * ((col as f64 + 0.5) / cols.max(1) as f64).min(1.0);
                     let cy = y + h * ((row as f64 + 0.5) / rows.max(1) as f64).min(1.0);
                     (cx, cy)
@@ -196,7 +209,93 @@ fn find(hypr: &Path, cfg: &Config, warned_kitty: &mut bool) -> Option<Spot> {
             }
         }
     };
-    Some(Spot { at, idle: cfg.idle.max(0.0), dilate: cfg.pupil.clamp(0.0, 2.0) })
+    let shut = cfg.close_on_password && {
+        // Without kitty's word on which window has focus, every shell of the
+        // terminal counts.
+        let pids = inner.map_or_else(|| children(win.pid), |p| vec![p]);
+        let procs = processes();
+        pids.iter().any(|&p| password_prompt(p, &procs))
+    };
+    Some(Spot { at, idle: cfg.idle.max(0.0), dilate: cfg.pupil.clamp(0.0, 2.0), shut })
+}
+
+// ------------------------------------------------------------ password ----
+
+/// Programs that may ask for a password with line mode off. With
+/// `pwfeedback` (asterisks as you type) sudo puts the terminal in the same
+/// mode as a shell's line editor, so it has to be recognised by name. Not
+/// here: programs that ask in line mode anyway, and also leave line mode
+/// for other reasons (ssh in a session, psql at its prompt), which would
+/// shut the eye for no password.
+const ASKERS: &[&str] = &["sudo", "sudo-rs", "su", "su-rs", "doas", "login", "pinentry-curses", "pinentry-tty"];
+
+/// Whether the terminal of process `pid` (a shell in it) is waiting for a
+/// password. Typing a password turns echo off; a shell's line editor and
+/// full screen programs do that too, but they also leave line mode, and a
+/// password prompt usually does not. When it does (sudo with `pwfeedback`),
+/// the program in the foreground tells: one of `ASKERS` that has not
+/// started a command yet.
+///
+/// Only reads the terminal's settings: nothing is read from or written to
+/// the terminal itself.
+fn password_prompt(pid: i64, procs: &[Proc]) -> bool {
+    let Ok(tty) = std::fs::read_link(format!("/proc/{pid}/fd/0")) else { return false };
+    if !tty.starts_with("/dev/pts") && !tty.starts_with("/dev/tty") {
+        return false;
+    }
+    let Ok(f) = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(&tty)
+    else {
+        return false;
+    };
+    let fd = f.as_raw_fd();
+    // SAFETY: `fd` is open for the whole block; tcgetattr only fills `t`.
+    let mut t: libc::termios = unsafe { std::mem::zeroed() };
+    if unsafe { libc::tcgetattr(fd, &mut t) } != 0 || t.c_lflag & libc::ECHO != 0 {
+        return false;
+    }
+    if t.c_lflag & libc::ICANON != 0 {
+        return true;
+    }
+    // tcgetpgrp only answers for our own controlling terminal; /proc tells
+    // anyone.
+    let Some(fg) = procs.iter().find(|p| p.pid == pid).map(|p| p.tpgid).filter(|&g| g > 0) else { return false };
+    // The foreground job may be a pipeline, or a shell script around the
+    // asker: look at every process in it. sudo running a command keeps
+    // the terminal in raw mode for it, but by then it has a child.
+    procs.iter().filter(|p| p.pgrp == fg && ASKERS.contains(&p.comm.as_str())).any(|p| !procs.iter().any(|c| c.ppid == p.pid))
+}
+
+struct Proc {
+    pid: i64,
+    ppid: i64,
+    pgrp: i64,
+    /// Foreground process group of the process's terminal.
+    tpgid: i64,
+    comm: String,
+}
+
+/// Every process, from `/proc/*/stat`, which anyone may read.
+fn processes() -> Vec<Proc> {
+    let Ok(dir) = std::fs::read_dir("/proc") else { return Vec::new() };
+    dir.filter_map(|e| {
+        let pid: i64 = e.ok()?.file_name().to_str()?.parse().ok()?;
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        // `pid (comm) state ppid pgrp session tty_nr tpgid ...`; comm may
+        // hold spaces and parentheses.
+        let (open, close) = (stat.find('(')?, stat.rfind(')')?);
+        let f: Vec<i64> = stat[close + 1..].split_whitespace().skip(1).take(6).map_while(|x| x.parse().ok()).collect();
+        let [ppid, pgrp, _, _, tpgid, ..] = f[..] else { return None };
+        Some(Proc { pid, ppid, pgrp, tpgid, comm: stat[open + 1..close].to_owned() })
+    })
+    .collect()
+}
+
+/// Pids of the direct children of `pid`.
+fn children(pid: i64) -> Vec<i64> {
+    processes().into_iter().filter(|p| p.ppid == pid).map(|p| p.pid).collect()
 }
 
 // ------------------------------------------------------------ hyprland ----
@@ -261,9 +360,13 @@ fn kitty_cmd(sock: &Path, cmd: &str, payload: serde_json::Value) -> Result<serde
     Ok(v["data"].clone())
 }
 
-/// The cell to look at in kitty's active window, and the window's size in
-/// cells: (column, row, columns, rows).
-fn kitty_cell(sock: &Path, target: Target) -> Result<(usize, usize, usize, usize), String> {
+/// A cell to look at and the window's size in cells: (column, row, columns,
+/// rows).
+type Cell = (usize, usize, usize, usize);
+
+/// The cell to look at in kitty's active window, and the pid of the
+/// program kitty started in that window.
+fn kitty_cell(sock: &Path, target: Target) -> Result<(Cell, Option<i64>), String> {
     let list = kitty_cmd(sock, "ls", serde_json::json!({ "match": "state:focused" }))?;
     let list: serde_json::Value = serde_json::from_str(list.as_str().ok_or("no window list")?).map_err(|e| e.to_string())?;
     let win = list
@@ -276,6 +379,7 @@ fn kitty_cell(sock: &Path, target: Target) -> Result<(usize, usize, usize, usize
         .ok_or("no focused kitty window")?;
     let cols = win["columns"].as_u64().ok_or("no column count")? as usize;
     let rows = win["lines"].as_u64().ok_or("no line count")? as usize;
+    let pid = win["pid"].as_i64();
 
     let text = kitty_cmd(
         sock,
@@ -284,7 +388,7 @@ fn kitty_cell(sock: &Path, target: Target) -> Result<(usize, usize, usize, usize
     )?;
     let text = text.as_str().ok_or("no text")?;
     let (col, row) = last_cell(text, target).ok_or("empty screen")?;
-    Ok((col.min(cols.saturating_sub(1)), row.min(rows.saturating_sub(1)), cols, rows))
+    Ok(((col.min(cols.saturating_sub(1)), row.min(rows.saturating_sub(1)), cols, rows), pid))
 }
 
 /// Finds the cell to look at in `get-text` output with cursor and wrap
@@ -348,6 +452,43 @@ mod tests {
             println!("{t:?}: {cell:?}");
             assert!(cell.is_ok());
         }
+    }
+
+    /// A test run's own stdin is a pipe or a shell's terminal: no prompt.
+    #[test]
+    fn not_a_prompt() {
+        let procs = processes();
+        assert!(!password_prompt(std::process::id() as i64, &procs));
+        assert!(!password_prompt(-1, &procs));
+    }
+
+    /// `sudo -k true` waiting for a password in a pty, as in a terminal.
+    /// Needs `script` (util-linux): `cargo test -- --ignored sudo_prompt`.
+    #[test]
+    #[ignore]
+    fn sudo_prompt() {
+        let mut c = std::process::Command::new("script")
+            .args(["-qfc", "sudo -k true; :", "/dev/null"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(1500));
+        let shells = children(c.id() as i64);
+        let procs = processes();
+        let seen = shells.iter().any(|&p| password_prompt(p, &procs));
+        c.kill().ok();
+        c.wait().ok();
+        assert!(seen, "no prompt in {shells:?}");
+    }
+
+    #[test]
+    fn finds_children() {
+        let me = std::process::id() as i64;
+        let mut c = std::process::Command::new("sleep").arg("2").spawn().unwrap();
+        assert!(children(me).contains(&(c.id() as i64)));
+        c.kill().ok();
+        c.wait().ok();
     }
 
     #[test]

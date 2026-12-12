@@ -2016,6 +2016,7 @@ dependencies = [
  "crc32fast",
  "flate2",
  "glam",
+ "libc",
  "png",
  "pollster",
  "raw-window-handle",

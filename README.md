@@ -37,7 +37,8 @@ The scene is in `scenes/`, as an editable TOML source and a packed
   storm. The eye follows the cursor and blinks. Its pupil widens when the
   cursor is far away and narrows when it comes close. When you work in a
   terminal, the eye reads along: it looks at the
-  last line of text, with a wide pupil (see [Terminal gaze](#terminal-gaze)).
+  last line of text, with a wide pupil, and it shuts while you type a
+  password (see [Terminal gaze](#terminal-gaze)).
   A click sends a shockwave: the eye blinks, its pupil snaps shut, and
   leaves tear off, fall and grow back.
 
@@ -99,6 +100,9 @@ wall-hunt render scenes/eye-of-yhwh.lwall frame.png --time 8 --size 1920x1080 \
 
 # The eye looking at a terminal in the lower right (canvas units), pupil wide.
 wall-hunt render scenes/eye-of-yhwh.lwall gaze.png --gaze 800,400
+
+# The eye shut, as while you type a password in a terminal.
+wall-hunt render scenes/eye-of-yhwh.lwall shut.png --shut
 
 # Render a frame of the fold-away animation: start folding at 8 s, show 8.5 s.
 wall-hunt render scenes/eye-of-yhwh.lwall fold.png --time 8.5 --close-at 8
@@ -263,6 +267,9 @@ On Hyprland, the eye knows when you are in a terminal:
   back to the terminal the moment it stops; with `1` it waits a second of
   stillness first.
 - If the terminal is on another monitor, the eye looks toward it.
+- While the terminal asks for a password (sudo, su, passwd, ssh, a script's
+  `read -s`), the eye shuts so it does not peek. It opens again once the
+  password is in.
 
 Settings are in `~/.config/wall-hunt/config.toml`, section `[terminal]`.
 Copy [`config.example.toml`](config.example.toml) there to start; every key
@@ -277,6 +284,7 @@ changes apply to the running wallpaper.
 | `look_at` | `"last_line"` | `"last_line"`: end of the lowest line with text; `"cursor"`: kitty's text cursor; `"window"`: the lower left part of the window |
 | `pupil` | `1.0` | how much wider the pupil gets while a terminal has focus: `0` none, `2` very wide |
 | `poll` | `0.25` | seconds between checks of the focused window |
+| `close_on_password` | `true` | shut the eye while the focused terminal asks for a password; `false` keeps it open |
 | `kitty_socket` | `"kitty-{pid}"` | kitty's remote control socket; `{pid}` is the focused kitty's pid, a relative path starts in `$XDG_RUNTIME_DIR` |
 
 To turn it off:
@@ -322,10 +330,33 @@ Limits:
   wall-hunt expects it. The eye looks at an area, not a pixel, so this does
   not show.
 
+### How the eye knows a password is asked
+
+wall-hunt finds the terminal device of the shell in the focused window and
+reads its settings, the way `stty -a` does. It never reads from or writes to
+the terminal, so it cannot see what you type. A program that asks for a
+password turns echo off:
+
+- Echo off with line mode on (`sudo` without `pwfeedback`, `passwd`, `ssh`,
+  `read -s`) is a password prompt.
+- Echo off with line mode off is what shells and full-screen programs such
+  as vim use, and also `sudo` with `pwfeedback` (asterisks as you type).
+  Then the eye shuts only if the foreground job has sudo, sudo-rs, su,
+  doas, login or a terminal pinentry that has not started a command yet. `sudo` running a command has
+  a child, so the eye stays open during `sudo pacman -Syu`.
+
+With kitty's socket set up (above), wall-hunt checks the focused kitty
+window. Without it, it checks every shell the terminal started, so a
+password prompt in another tab of the same terminal also shuts the eye.
+
+The eye shuts up to `poll` seconds after the prompt appears, 0.25 s by
+default.
+
 Cost: a background thread asks Hyprland for the focused window four times a
 second, and kitty only while a kitty window has focus, both over local
-sockets. It sleeps while the wallpaper is paused or hidden. Drawing is not
-affected.
+sockets. While a terminal has focus it also reads the terminal's settings
+and the process list in `/proc`. It sleeps while the wallpaper is paused or
+hidden. Drawing is not affected.
 
 ## Pause over IPC
 

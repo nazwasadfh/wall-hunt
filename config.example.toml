@@ -31,6 +31,11 @@ pupil = 1.0
 # Seconds between checks of the focused window.
 poll = 0.25
 
+# Shut the eye while the focused terminal asks for a password (sudo, su,
+# passwd, ssh, read -s). wall-hunt only reads the terminal's settings, never
+# what you type.
+close_on_password = true
+
 # kitty's remote control socket. {pid} is the pid of the focused kitty; a
 # relative path is taken from $XDG_RUNTIME_DIR. Matches this kitty.conf:
 #   allow_remote_control socket-only
