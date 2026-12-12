@@ -169,6 +169,12 @@ pub struct Eye {
     /// keeps it inside the opening; larger values let it slide partly
     /// under the lids, for example [0.62, 0.3].
     pub look_range: [f32; 2],
+    /// How far away (in canvas pixels, vertically) the cursor must be for
+    /// the eye to turn all the way; sideways it scales with the screen's
+    /// aspect. 0: 2.5 eye sizes in every direction, which turns the eye
+    /// fully already a quarter screen away. 560 spreads the motion over
+    /// the whole screen for an eye in the middle.
+    pub look_reach: f32,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -378,7 +384,7 @@ impl Default for Heart {
 
 impl Default for Eye {
     fn default() -> Self {
-        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0], pupil_text: String::new(), text_scale: 1.0, lashes: true, lash_style: LashStyle::Fine, lash_length: 1.0, look_range: [0.45, 0.16] }
+        Self { seed: 1, x: 0.0, y: 0.0, size: 260.0, rotation: 0.0, blink: [3.0, 8.0], pupil_text: String::new(), text_scale: 1.0, lashes: true, lash_style: LashStyle::Fine, lash_length: 1.0, look_range: [0.45, 0.16], look_reach: 0.0 }
     }
 }
 

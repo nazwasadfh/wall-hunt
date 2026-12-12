@@ -328,11 +328,17 @@ impl EyeRt {
     fn update(&mut self, w: &Ctx, dt: f32) {
         let c = vec2(self.cfg.x, self.cfg.y);
         let to = w.mouse - c;
+        // Distance at which the eye has turned all the way, per axis.
+        let reach = if self.cfg.look_reach > 0.0 {
+            vec2(self.cfg.look_reach * w.half_width / 540.0, self.cfg.look_reach)
+        } else {
+            Vec2::splat(self.cfg.size * 2.5)
+        };
         let goal = if let (true, Some(g)) = (w.eye_tracking, w.gaze) {
             // A terminal: looked at straight, wherever the cursor is.
-            ((g - c) / (self.cfg.size * 2.5)).clamp_length_max(1.0)
+            ((g - c) / reach).clamp_length_max(1.0)
         } else if w.eye_tracking && w.presence > 0.01 {
-            (to / (self.cfg.size * 2.5)).clamp_length_max(1.0) * w.presence
+            (to / reach).clamp_length_max(1.0) * w.presence
         } else {
             // Idle: slow wandering glances.
             vec2((w.t * 0.23).sin() * 0.6 + (w.t * 0.71).sin() * 0.2, (w.t * 0.17).cos() * 0.4)

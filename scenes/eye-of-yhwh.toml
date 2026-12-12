@@ -381,6 +381,8 @@ lash_style = "thorns_up"
 lash_length = 1.0
 # The iris slides partly under the lids when it looks far aside.
 look_range = [0.62, 0.3]
+# Turn all the way only at the screen edge, not a quarter screen away.
+look_reach = 560.0
 
 # Ambient storm in the distance. Clicks do not trigger it.
 [[layer.element]]
