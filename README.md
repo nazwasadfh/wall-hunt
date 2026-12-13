@@ -275,9 +275,11 @@ On Hyprland, the eye knows when you are in a terminal:
 - While the terminal asks for a password (sudo, su, passwd, ssh, a script's
   `read -s`), the eye looks as far away from the terminal as it can, so it
   does not peek. Once the password is in, it turns back.
-- While hashcat, aircrack-ng or airmon-ng runs in the terminal, the pupil
-  opens as wide as it goes, until only a thin ring of iris is left. It
-  narrows again once the program exits.
+- When hashcat or an aircrack-ng tool (aircrack-ng, airmon-ng,
+  airodump-ng, aireplay-ng) starts in the terminal, the pupil opens as wide
+  as it goes, until only a thin ring of iris is left, and stays so while
+  the program runs. It narrows again `crack_hold` seconds after the program
+  exits.
 
 Settings are in `~/.config/wall-hunt/config.toml`, section `[terminal]`.
 Copy [`config.example.toml`](config.example.toml) there to start; every key
@@ -293,7 +295,8 @@ changes apply to the running wallpaper.
 | `pupil` | `1.0` | how much wider the pupil gets while a terminal has focus: `0` none, `2` very wide |
 | `poll` | `0.25` | seconds between checks of the focused window |
 | `look_away_on_password` | `true` | look away from the focused terminal while it asks for a password; `false` keeps looking at it |
-| `crackers` | `["hashcat", "aircrack-ng", "airmon-ng"]` | process names that open the pupil all the way while they run in the focused terminal; `[]` turns this off |
+| `crackers` | `["hashcat", "aircrack-ng", "airmon-ng", "airodump-ng", "aireplay-ng"]` | process names that open the pupil all the way while they run in the focused terminal; `[]` turns this off |
+| `crack_hold` | `2.0` | seconds the pupil stays wide after such a program was last seen, so a short run such as `airmon-ng start` shows too; `0`: only while it runs |
 | `kitty_socket` | `"kitty-{pid}"` | kitty's remote control socket; `{pid}` is the focused kitty's pid, a relative path starts in `$XDG_RUNTIME_DIR` |
 
 To turn it off:
@@ -371,6 +374,12 @@ aircrack-ng and a job in the background all count. It matches the process
 name (`/proc/PID/comm`, the first 15 characters), not the command line. As
 with passwords, without kitty's socket every shell of the terminal is
 checked.
+
+The check runs every `poll` seconds, so the pupil starts to open up to
+0.25 s after the program starts, and reaches its full width about half a
+second later. A program that runs for less than one `poll` may slip
+between two checks; `crack_hold` keeps the pupil wide long enough to see
+one that is caught.
 
 Cost: a background thread asks Hyprland for the focused window four times a
 second, and kitty only while a kitty window has focus, both over local

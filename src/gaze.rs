@@ -10,8 +10,9 @@
 //! While a password is being typed in the focused terminal (sudo, su,
 //! passwd, ssh, ...), the eye looks the other way: it does not peek. See `password_prompt`.
 //!
-//! While hashcat, aircrack-ng or airmon-ng runs in the focused terminal,
-//! the pupils open as wide as they go. See `cracking`.
+//! While hashcat or an aircrack-ng tool runs in the focused terminal, the
+//! pupils open as wide as they go, and stay so for `crack_hold` seconds
+//! after it is last seen, so a short run shows too. See `cracking`.
 //!
 //! Settings live in `$XDG_CONFIG_HOME/wall-hunt/config.toml`, section
 //! `[terminal]`, and are read again whenever that file changes.
@@ -65,6 +66,9 @@ pub struct Config {
     /// pupils all the way while they run in the focused terminal. Empty
     /// turns this off.
     pub crackers: Vec<String>,
+    /// Seconds the pupils stay wide after a cracker was last seen, so one
+    /// that exits between two checks (`airmon-ng start`) still shows.
+    pub crack_hold: f32,
 }
 
 impl Default for Config {
@@ -78,7 +82,8 @@ impl Default for Config {
             poll: 0.25,
             kitty_socket: "kitty-{pid}".into(),
             look_away_on_password: true,
-            crackers: vec!["hashcat".into(), "aircrack-ng".into(), "airmon-ng".into()],
+            crackers: ["hashcat", "aircrack-ng", "airmon-ng", "airodump-ng", "aireplay-ng"].map(String::from).to_vec(),
+            crack_hold: 2.0,
         }
     }
 }
@@ -152,6 +157,8 @@ fn poll_loop(hypr: &Path, shared: &Mutex<Shared>, paused: &AtomicBool) {
     let mut cfg = Config::default();
     let mut mtime: Option<SystemTime> = None;
     let mut warned_kitty = false;
+    // When a cracker was last seen in the focused terminal.
+    let mut cracked: Option<Instant> = None;
     loop {
         if let Some(p) = &path {
             let m = std::fs::metadata(p).and_then(|m| m.modified()).ok();
@@ -177,7 +184,13 @@ fn poll_loop(hypr: &Path, shared: &Mutex<Shared>, paused: &AtomicBool) {
             s.asked.is_some_and(|t| t.elapsed() < Duration::from_secs(1))
         };
         let spot = if cfg.enabled && active && !paused.load(Ordering::Relaxed) {
-            find(hypr, &cfg, &mut warned_kitty)
+            find(hypr, &cfg, &mut warned_kitty).map(|mut s| {
+                if s.crack {
+                    cracked = Some(Instant::now());
+                }
+                s.crack |= cracked.is_some_and(|t| t.elapsed().as_secs_f32() < cfg.crack_hold);
+                s
+            })
         } else {
             None
         };

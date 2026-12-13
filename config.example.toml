@@ -38,7 +38,11 @@ look_away_on_password = true
 
 # Programs that open the pupils all the way while they run in the focused
 # terminal, as process names (the first 15 characters). [] turns this off.
-crackers = ["hashcat", "aircrack-ng", "airmon-ng"]
+crackers = ["hashcat", "aircrack-ng", "airmon-ng", "airodump-ng", "aireplay-ng"]
+
+# Seconds the pupils stay wide after such a program was last seen, so one
+# that exits quickly (airmon-ng start) still shows. 0: only while it runs.
+crack_hold = 2.0
 
 # kitty's remote control socket. {pid} is the pid of the focused kitty; a
 # relative path is taken from $XDG_RUNTIME_DIR. Matches this kitty.conf:
