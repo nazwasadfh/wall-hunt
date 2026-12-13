@@ -37,7 +37,7 @@ The scene is in `scenes/`, as an editable TOML source and a packed
   storm. The eye follows the cursor and blinks. Its pupil widens when the
   cursor is far away and narrows when it comes close. When you work in a
   terminal, the eye reads along: it looks at the
-  last line of text, with a wide pupil, and it looks the other way while
+  text cursor, with a wide pupil, and it looks the other way while
   you type a password (see [Terminal gaze](#terminal-gaze)).
   A click sends a shockwave: the eye blinks, its pupil snaps shut, and
   leaves tear off, fall and grow back.
@@ -196,7 +196,7 @@ reads the file again whenever it changes.
 enabled = true            # turn the eye to a focused terminal
 classes = ["kitty"]       # windows that count as terminals
 idle = 0.0                # 0: always look at the focused terminal; 0.001: follow the moving mouse
-look_at = "last_line"     # "last_line", "cursor" or "window"
+look_at = "cursor"        # "cursor", "last_line" or "window"
 pupil = 1.0               # pupil widening while a terminal has focus, 0..2
 poll = 0.25               # seconds between checks
 kitty_socket = "kitty-{pid}"
@@ -264,9 +264,11 @@ wall-hunt daemon scene.lwall --accent-from-ii --accent-strength 0.6
 On Hyprland, the eye knows when you are in a terminal:
 
 - While a terminal window has focus, the pupil widens.
-- The eye looks at the end of the last line of text in the terminal: the
-  prompt, or the newest output of a running command. It follows the text as
-  it moves, whatever the window's size, position and font size.
+- The eye looks at the text cursor in the terminal, where you type. It
+  follows the cursor as it moves, whatever the window's size, position and
+  font size. With `look_at = "last_line"` it looks at the end of the last
+  line of text instead: the prompt, or the newest output of a running
+  command.
 - By default it keeps looking there even while you move the mouse. Set
   `idle` to share: with `0.001` the eye follows the moving mouse and goes
   back to the terminal the moment it stops; with `1` it waits a second of
@@ -290,7 +292,7 @@ changes apply to the running wallpaper.
 | `enabled` | `true` | `false` turns the feature off |
 | `classes` | `["kitty"]` | window classes that count as terminals, as `hyprctl activewindow` shows them |
 | `idle` | `0` | seconds the mouse must stay still before the eye turns to the terminal; `0`: while a terminal has focus the eye always looks at it, and the cursor only gets its attention in other windows |
-| `look_at` | `"last_line"` | `"last_line"`: end of the lowest line with text; `"cursor"`: kitty's text cursor; `"window"`: the lower left part of the window |
+| `look_at` | `"cursor"` | `"cursor"`: kitty's text cursor; `"last_line"`: end of the lowest line with text; `"window"`: the lower left part of the window |
 | `pupil` | `1.0` | how much wider the pupil gets while a terminal has focus: `0` none, `2` very wide |
 | `poll` | `0.25` | seconds between checks of the focused window |
 | `look_away_on_password` | `true` | look away from the focused terminal while it asks for a password; `false` keeps looking at it |
@@ -306,7 +308,7 @@ enabled = false
 
 ### Let kitty tell where the text is
 
-For `last_line` and `cursor`, wall-hunt asks kitty over its remote control
+For `cursor` and `last_line`, wall-hunt asks kitty over its remote control
 socket. Add this to `~/.config/kitty/kitty.conf` and open a new kitty:
 
 ```conf
@@ -317,7 +319,8 @@ listen_on unix:${XDG_RUNTIME_DIR}/kitty
 kitty appends its pid to the socket name (`kitty-12345`), which is what the
 default `kitty_socket` expects. wall-hunt sends only two read-only commands
 to the focused kitty: `ls` (rows and columns of the focused window) and
-`get-text` (the visible screen, to find the last line). It computes the
+`get-text` (the visible screen with the cursor position, to find the
+cursor or the last line). It computes the
 point from the window's rectangle as Hyprland reports it, so it scales with
 any window size and font size.
 

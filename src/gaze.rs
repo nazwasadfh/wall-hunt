@@ -1,10 +1,10 @@
-//! Terminal gaze: while a terminal window has focus, eyes turn to the last
-//! line of text in it once the cursor has been still for a moment, and their
-//! pupils widen.
+//! Terminal gaze: while a terminal window has focus, eyes turn to its text
+//! cursor (or the last line of text) once the mouse has been still for a
+//! moment, and their pupils widen.
 //!
 //! A background thread asks Hyprland for the focused window a few times a
 //! second. For kitty it also asks kitty itself, over its remote control
-//! socket, where the text ends; for any other terminal (or a kitty without
+//! socket, where its cursor is; for any other terminal (or a kitty without
 //! a socket) it falls back to the lower left part of the window.
 //!
 //! While a password is being typed in the focused terminal (sudo, su,
@@ -73,7 +73,7 @@ impl Default for Config {
             enabled: true,
             classes: vec!["kitty".into()],
             idle: 0.0,
-            look_at: Target::LastLine,
+            look_at: Target::Cursor,
             pupil: 1.0,
             poll: 0.25,
             kitty_socket: "kitty-{pid}".into(),
