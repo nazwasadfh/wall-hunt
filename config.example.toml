@@ -36,6 +36,10 @@ poll = 0.25
 # never what you type.
 look_away_on_password = true
 
+# Programs that open the pupils all the way while they run in the focused
+# terminal, as process names (the first 15 characters). [] turns this off.
+crackers = ["hashcat", "aircrack-ng"]
+
 # kitty's remote control socket. {pid} is the pid of the focused kitty; a
 # relative path is taken from $XDG_RUNTIME_DIR. Matches this kitty.conf:
 #   allow_remote_control socket-only

@@ -10,6 +10,9 @@
 //! While a password is being typed in the focused terminal (sudo, su,
 //! passwd, ssh, ...), the eye looks the other way: it does not peek. See `password_prompt`.
 //!
+//! While a password cracker (hashcat, aircrack-ng) runs in the focused
+//! terminal, the pupils open as wide as they go. See `cracking`.
+//!
 //! Settings live in `$XDG_CONFIG_HOME/wall-hunt/config.toml`, section
 //! `[terminal]`, and are read again whenever that file changes.
 
@@ -58,6 +61,10 @@ pub struct Config {
     pub kitty_socket: String,
     /// Look away from the focused terminal while it asks for a password.
     pub look_away_on_password: bool,
+    /// Programs (process names, as in `/proc/PID/comm`) that widen the
+    /// pupils all the way while they run in the focused terminal. Empty
+    /// turns this off.
+    pub crackers: Vec<String>,
 }
 
 impl Default for Config {
@@ -71,6 +78,7 @@ impl Default for Config {
             poll: 0.25,
             kitty_socket: "kitty-{pid}".into(),
             look_away_on_password: true,
+            crackers: vec!["hashcat".into(), "aircrack-ng".into()],
         }
     }
 }
@@ -103,6 +111,8 @@ pub struct Spot {
     pub dilate: f32,
     /// The terminal is asking for a password: the eye looks away from it.
     pub away: bool,
+    /// A password cracker runs in the terminal: pupils wide open.
+    pub crack: bool,
 }
 
 #[derive(Default)]
@@ -209,14 +219,38 @@ fn find(hypr: &Path, cfg: &Config, warned_kitty: &mut bool) -> Option<Spot> {
             }
         }
     };
-    let away = cfg.look_away_on_password && {
-        // Without kitty's word on which window has focus, every shell of the
-        // terminal counts.
-        let pids = inner.map_or_else(|| children(win.pid), |p| vec![p]);
-        let procs = processes();
-        pids.iter().any(|&p| password_prompt(p, &procs))
-    };
-    Some(Spot { at, idle: cfg.idle.max(0.0), dilate: cfg.pupil.clamp(0.0, 2.0), away })
+    // Without kitty's word on which window has focus, every shell of the
+    // terminal counts.
+    let procs = if cfg.look_away_on_password || !cfg.crackers.is_empty() { processes() } else { Vec::new() };
+    let pids = inner.map_or_else(|| children_in(win.pid, &procs), |p| vec![p]);
+    let away = cfg.look_away_on_password && pids.iter().any(|&p| password_prompt(p, &procs));
+    let crack = cracking(&pids, &cfg.crackers, &procs);
+    Some(Spot { at, idle: cfg.idle.max(0.0), dilate: cfg.pupil.clamp(0.0, 2.0), away, crack })
+}
+
+// ------------------------------------------------------------- cracker ----
+
+/// Whether one of `names` runs under any of `roots` (the shells of the
+/// focused terminal), at any depth: `sudo hashcat ...`, a script around
+/// it, or a job in the background all count. Matched by process name.
+fn cracking(roots: &[i64], names: &[String], procs: &[Proc]) -> bool {
+    if names.is_empty() {
+        return false;
+    }
+    let mut todo: Vec<i64> = roots.to_vec();
+    let mut seen = std::collections::HashSet::new();
+    while let Some(pid) = todo.pop() {
+        if !seen.insert(pid) {
+            continue;
+        }
+        for c in procs.iter().filter(|c| c.ppid == pid) {
+            if names.iter().any(|n| n == &c.comm) {
+                return true;
+            }
+            todo.push(c.pid);
+        }
+    }
+    false
 }
 
 // ------------------------------------------------------------ password ----
@@ -294,8 +328,14 @@ fn processes() -> Vec<Proc> {
 }
 
 /// Pids of the direct children of `pid`.
+#[cfg(test)]
 fn children(pid: i64) -> Vec<i64> {
-    processes().into_iter().filter(|p| p.ppid == pid).map(|p| p.pid).collect()
+    children_in(pid, &processes())
+}
+
+/// Pids of the direct children of `pid` in `procs`.
+fn children_in(pid: i64, procs: &[Proc]) -> Vec<i64> {
+    procs.iter().filter(|p| p.ppid == pid).map(|p| p.pid).collect()
 }
 
 // ------------------------------------------------------------ hyprland ----
@@ -489,6 +529,17 @@ mod tests {
         assert!(children(me).contains(&(c.id() as i64)));
         c.kill().ok();
         c.wait().ok();
+    }
+
+    /// A cracker anywhere below the shell counts, by name only.
+    #[test]
+    fn finds_cracker_below_shell() {
+        let p = |pid, ppid, comm: &str| Proc { pid, ppid, pgrp: pid, tpgid: 0, comm: comm.into() };
+        let procs = [p(10, 1, "zsh"), p(11, 10, "sudo"), p(12, 11, "hashcat"), p(20, 1, "zsh"), p(21, 20, "vim")];
+        let names = Config::default().crackers;
+        assert!(cracking(&[10], &names, &procs));
+        assert!(!cracking(&[20], &names, &procs));
+        assert!(!cracking(&[10], &[], &procs));
     }
 
     #[test]

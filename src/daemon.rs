@@ -384,7 +384,7 @@ impl Daemon {
             inside: local.is_some(),
             click: std::mem::take(&mut out.click),
             // The terminal may be on another monitor: the eye looks that way.
-            gaze: spot.map(|s| Gaze { at: to_canvas(s.at.0 - lx, s.at.1 - ly), look: still >= s.idle, dilate: s.dilate, away: s.away }),
+            gaze: spot.map(|s| Gaze { at: to_canvas(s.at.0 - lx, s.at.1 - ly), look: still >= s.idle, dilate: s.dilate, away: s.away, crack: s.crack }),
         };
         let aspect = w as f32 / h as f32;
         out.world.update(dt, input, aspect);

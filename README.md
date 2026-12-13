@@ -105,6 +105,9 @@ wall-hunt render scenes/eye-of-yhwh.lwall gaze.png --gaze 800,400
 # type a password there.
 wall-hunt render scenes/eye-of-yhwh.lwall away.png --gaze 800,400 --look-away
 
+# The pupil open all the way, as while hashcat runs in a terminal.
+wall-hunt render scenes/eye-of-yhwh.lwall crack.png --gaze 800,400 --crack
+
 # Render a frame of the fold-away animation: start folding at 8 s, show 8.5 s.
 wall-hunt render scenes/eye-of-yhwh.lwall fold.png --time 8.5 --close-at 8
 ```
@@ -272,6 +275,9 @@ On Hyprland, the eye knows when you are in a terminal:
 - While the terminal asks for a password (sudo, su, passwd, ssh, a script's
   `read -s`), the eye looks as far away from the terminal as it can, so it
   does not peek. Once the password is in, it turns back.
+- While a password cracker (hashcat, aircrack-ng) runs in the terminal, the
+  pupil opens as wide as it goes, until only a thin ring of iris is left.
+  It narrows again once the cracker exits.
 
 Settings are in `~/.config/wall-hunt/config.toml`, section `[terminal]`.
 Copy [`config.example.toml`](config.example.toml) there to start; every key
@@ -287,6 +293,7 @@ changes apply to the running wallpaper.
 | `pupil` | `1.0` | how much wider the pupil gets while a terminal has focus: `0` none, `2` very wide |
 | `poll` | `0.25` | seconds between checks of the focused window |
 | `look_away_on_password` | `true` | look away from the focused terminal while it asks for a password; `false` keeps looking at it |
+| `crackers` | `["hashcat", "aircrack-ng"]` | process names that open the pupil all the way while they run in the focused terminal; `[]` turns this off |
 | `kitty_socket` | `"kitty-{pid}"` | kitty's remote control socket; `{pid}` is the focused kitty's pid, a relative path starts in `$XDG_RUNTIME_DIR` |
 
 To turn it off:
@@ -355,6 +362,15 @@ away.
 
 The eye turns away up to `poll` seconds after the prompt appears, 0.25 s by
 default.
+
+### How the eye knows a password is cracked
+
+wall-hunt looks in `/proc` for a process named in `crackers` anywhere below
+the shell of the focused window: `sudo hashcat ...`, a script that runs
+aircrack-ng and a job in the background all count. It matches the process
+name (`/proc/PID/comm`, the first 15 characters), not the command line. As
+with passwords, without kitty's socket every shell of the terminal is
+checked.
 
 Cost: a background thread asks Hyprland for the focused window four times a
 second, and kitty only while a kitty window has focus, both over local
@@ -570,7 +586,7 @@ hold elements:
 
 | Element | What it draws | Mouse reaction |
 | --- | --- | --- |
-| `eye` | engraved eye with lids, lashes and iris. Lashes per lid: `lash_top` and `lash_bottom` are `none`, `fine` (thin soft strokes), `thorns` (sharp spikes hooking outward), `modern` (straight strokes of one width, slanted outward) or `drips` (ink running off the lid in streaks that end in a drop, like tears; with `lash_motion` they grow, drip and start again; meant for the lower lid), sized by `lash_top_length` and `lash_bottom_length`; `lash_accent` draws that share of lashes, picked at random, in the accent colour (0..1; the others are white), and `lash_accent_shuffle` picks new ones every that many seconds, each lash at its own moment with a fade (`0`: always the same); `lash_motion` makes them sway (0 still, 1 default). The older `lashes`, `lash_style` and `lash_length` still work. `look_range` sets how far the iris travels (default `[0.45, 0.16]`; larger lets it slide partly under the lids); `look_reach` sets how far the cursor must be for the eye to turn all the way (default `0`: 2.5 eye sizes, about a quarter screen; `560` spreads the motion over the whole screen). `pupil_max` sets the pupil size with the cursor far away (default `0.9`). `pupil_text` engraves text in place of the pupil (one word per line, or one line per `\n`), `text_scale` sizes it | follows the cursor; the pupil (or text) is wide when the cursor is far and narrow when it is close; blinks on click; turns to a focused terminal, and away from it while it asks for a password ([Terminal gaze](#terminal-gaze)) |
+| `eye` | engraved eye with lids, lashes and iris. Lashes per lid: `lash_top` and `lash_bottom` are `none`, `fine` (thin soft strokes), `thorns` (sharp spikes hooking outward), `modern` (straight strokes of one width, slanted outward) or `drips` (ink running off the lid in streaks that end in a drop, like tears; with `lash_motion` they grow, drip and start again; meant for the lower lid), sized by `lash_top_length` and `lash_bottom_length`; `lash_accent` draws that share of lashes, picked at random, in the accent colour (0..1; the others are white), and `lash_accent_shuffle` picks new ones every that many seconds, each lash at its own moment with a fade (`0`: always the same); `lash_motion` makes them sway (0 still, 1 default). The older `lashes`, `lash_style` and `lash_length` still work. `look_range` sets how far the iris travels (default `[0.45, 0.16]`; larger lets it slide partly under the lids); `look_reach` sets how far the cursor must be for the eye to turn all the way (default `0`: 2.5 eye sizes, about a quarter screen; `560` spreads the motion over the whole screen). `pupil_max` sets the pupil size with the cursor far away (default `0.9`). `pupil_text` engraves text in place of the pupil (one word per line, or one line per `\n`), `text_scale` sizes it | follows the cursor; the pupil (or text) is wide when the cursor is far and narrow when it is close; blinks on click; turns to a focused terminal, away from it while it asks for a password, and opens the pupil all the way while a password cracker runs there ([Terminal gaze](#terminal-gaze)) |
 | `heart` | engraved anatomical heart, beating | beats faster as the cursor comes closer; beats hard on click |
 | `skull` | engraved skull with ember eyes | eyes follow the cursor and glow brighter nearby; jaw snaps on click |
 | `branches` | a branching tree grown from a seed, with leaves; `roots` set its trunks, and a root's `offset` starts it away from the centre (under an eye, for example) | grows in on start, sways, bends away from the cursor; shockwaves tear some leaves off, which fall and grow back |

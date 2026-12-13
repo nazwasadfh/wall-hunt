@@ -30,6 +30,8 @@ pub struct Gaze {
     /// A password is being typed at `at`: eyes look the other way, whether
     /// or not `look` is set.
     pub away: bool,
+    /// A password cracker runs there: pupils open as wide as they go.
+    pub crack: bool,
 }
 
 pub struct World {
@@ -318,6 +320,9 @@ struct EyeRt {
 }
 
 const BLINK_TIME: f32 = 0.22;
+/// Widest pupil, while a password cracker runs: it fills the iris up to a
+/// thin ring (the shader draws it at radius `mix(0.12, 0.7, pupil)`, 0.9).
+const PUPIL_FULL: f32 = 1.35;
 
 impl EyeRt {
     fn new(cfg: Eye) -> Self {
@@ -360,7 +365,10 @@ impl EyeRt {
         // A focused terminal widens it: the eye is reading.
         let wide = self.cfg.pupil_max.clamp(0.1, 1.0);
         let pupil_goal = wide - near * (wide - 0.1) + w.dilate * 0.3;
-        self.pupil += (pupil_goal - self.pupil) * (1.0 - (-dt * 3.0).exp());
+        // A password cracker at work: the pupil opens all the way, fast,
+        // whatever the cursor and the settings say.
+        let (pupil_goal, rate) = if w.crack { (pupil_goal.max(PUPIL_FULL), 8.0) } else { (pupil_goal, 3.0) };
+        self.pupil += (pupil_goal - self.pupil) * (1.0 - (-dt * rate).exp());
 
         self.blink_age += dt;
         if w.t >= self.next_blink {
@@ -455,7 +463,7 @@ impl EyeRt {
         // Iris centre in eye units, as in the shader.
         let ic = self.iris();
         let ir = 0.36;
-        let breathe = 0.85 + 0.23 * self.pupil.clamp(0.0, 1.0);
+        let breathe = 0.85 + 0.23 * self.pupil.clamp(0.0, PUPIL_FULL);
         let k = ir * 0.72 * self.cfg.text_scale * breathe / self.text_radius * size;
         let th = (1.15 * k).max(1.2);
         let to_world = |p: [f32; 2]| {
@@ -1152,6 +1160,8 @@ struct Ctx<'a> {
     /// Point eyes look away from (a password prompt), in this layer's
     /// coordinates.
     away: Option<Vec2>,
+    /// A password cracker runs in the focused terminal.
+    crack: bool,
     click: bool,
     click_pos: Vec2,
     eye_tracking: bool,
@@ -1325,6 +1335,7 @@ impl World {
             gaze: input.gaze.filter(|g| g.look).map(|g| g.at),
             dilate: self.dilate,
             away: input.gaze.filter(|g| g.away).map(|g| g.at),
+            crack: input.gaze.is_some_and(|g| g.crack),
             click,
             click_pos: self.mouse,
             eye_tracking: it.eye_tracking,
