@@ -320,9 +320,10 @@ struct EyeRt {
 }
 
 const BLINK_TIME: f32 = 0.22;
-/// Widest pupil, while a password cracker runs: it fills the iris up to a
-/// thin ring (the shader draws it at radius `mix(0.12, 0.7, pupil)`, 0.9).
-const PUPIL_FULL: f32 = 1.35;
+/// Widest pupil, while a password cracker runs: it fills the whole iris
+/// (the shader draws it at radius `mix(0.12, 0.7, pupil)`, about 1.02; the
+/// iris ends at 1).
+const PUPIL_FULL: f32 = 1.55;
 
 impl EyeRt {
     fn new(cfg: Eye) -> Self {
