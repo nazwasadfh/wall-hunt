@@ -275,9 +275,9 @@ On Hyprland, the eye knows when you are in a terminal:
 - While the terminal asks for a password (sudo, su, passwd, ssh, a script's
   `read -s`), the eye looks as far away from the terminal as it can, so it
   does not peek. Once the password is in, it turns back.
-- While a password cracker (hashcat, aircrack-ng) runs in the terminal, the
-  pupil opens as wide as it goes, until only a thin ring of iris is left.
-  It narrows again once the cracker exits.
+- While hashcat, aircrack-ng or airmon-ng runs in the terminal, the pupil
+  opens as wide as it goes, until only a thin ring of iris is left. It
+  narrows again once the program exits.
 
 Settings are in `~/.config/wall-hunt/config.toml`, section `[terminal]`.
 Copy [`config.example.toml`](config.example.toml) there to start; every key
@@ -293,7 +293,7 @@ changes apply to the running wallpaper.
 | `pupil` | `1.0` | how much wider the pupil gets while a terminal has focus: `0` none, `2` very wide |
 | `poll` | `0.25` | seconds between checks of the focused window |
 | `look_away_on_password` | `true` | look away from the focused terminal while it asks for a password; `false` keeps looking at it |
-| `crackers` | `["hashcat", "aircrack-ng"]` | process names that open the pupil all the way while they run in the focused terminal; `[]` turns this off |
+| `crackers` | `["hashcat", "aircrack-ng", "airmon-ng"]` | process names that open the pupil all the way while they run in the focused terminal; `[]` turns this off |
 | `kitty_socket` | `"kitty-{pid}"` | kitty's remote control socket; `{pid}` is the focused kitty's pid, a relative path starts in `$XDG_RUNTIME_DIR` |
 
 To turn it off:

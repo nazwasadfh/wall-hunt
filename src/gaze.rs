@@ -10,8 +10,8 @@
 //! While a password is being typed in the focused terminal (sudo, su,
 //! passwd, ssh, ...), the eye looks the other way: it does not peek. See `password_prompt`.
 //!
-//! While a password cracker (hashcat, aircrack-ng) runs in the focused
-//! terminal, the pupils open as wide as they go. See `cracking`.
+//! While hashcat, aircrack-ng or airmon-ng runs in the focused terminal,
+//! the pupils open as wide as they go. See `cracking`.
 //!
 //! Settings live in `$XDG_CONFIG_HOME/wall-hunt/config.toml`, section
 //! `[terminal]`, and are read again whenever that file changes.
@@ -78,7 +78,7 @@ impl Default for Config {
             poll: 0.25,
             kitty_socket: "kitty-{pid}".into(),
             look_away_on_password: true,
-            crackers: vec!["hashcat".into(), "aircrack-ng".into()],
+            crackers: vec!["hashcat".into(), "aircrack-ng".into(), "airmon-ng".into()],
         }
     }
 }
