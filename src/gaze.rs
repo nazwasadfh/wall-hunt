@@ -13,8 +13,13 @@
 //! While hashcat or an aircrack-ng tool runs in the focused terminal, the
 //! pupils open until they fill the iris. See `cracking`.
 //!
-//! Settings live in `$XDG_CONFIG_HOME/wall-hunt/config.toml`, section
-//! `[terminal]`, and are read again whenever that file changes.
+//! While no window has focus at all (an empty workspace) and the mouse has
+//! been still for a few seconds, the eye darts around as if searching for
+//! something in fear. See `Scared`.
+//!
+//! Settings live in `$XDG_CONFIG_HOME/wall-hunt/config.toml`, sections
+//! `[terminal]` and `[scared]`, and are read again whenever that file
+//! changes.
 
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -83,10 +88,27 @@ impl Default for Config {
     }
 }
 
+/// The frightened search, while no window has focus.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Scared {
+    /// Turn the feature on or off.
+    pub enabled: bool,
+    /// Seconds the mouse must stay still before the eye starts searching.
+    pub idle: f32,
+}
+
+impl Default for Scared {
+    fn default() -> Self {
+        Scared { enabled: true, idle: 3.0 }
+    }
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct File {
     terminal: Config,
+    scared: Scared,
 }
 
 pub fn config_path() -> Option<PathBuf> {
@@ -96,9 +118,9 @@ pub fn config_path() -> Option<PathBuf> {
     Some(base.join("wall-hunt").join("config.toml"))
 }
 
-fn load(path: &Path) -> Result<Config, String> {
+fn load(path: &Path) -> Result<File, String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    toml::from_str::<File>(&text).map(|f| f.terminal).map_err(|e| e.to_string())
+    toml::from_str::<File>(&text).map_err(|e| e.to_string())
 }
 
 /// A focused terminal, in global logical pixels.
@@ -115,9 +137,20 @@ pub struct Spot {
     pub crack: bool,
 }
 
+/// What the focused window asks of the eyes.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Focus {
+    /// A terminal has focus.
+    pub spot: Option<Spot>,
+    /// No window has focus: seconds of stillness before the eye starts
+    /// its frightened search. None while a window has focus or the
+    /// feature is off.
+    pub scared: Option<f32>,
+}
+
 #[derive(Default)]
 struct Shared {
-    spot: Option<Spot>,
+    focus: Focus,
     /// Last time the render loop asked, so a wallpaper that is not drawing
     /// (covered, paused) does not keep polling.
     asked: Option<Instant>,
@@ -139,17 +172,17 @@ impl Watcher {
         Watcher { shared }
     }
 
-    /// The focused terminal, if one has focus and the feature is on.
-    pub fn spot(&self) -> Option<Spot> {
+    /// The focused terminal, or that nothing has focus.
+    pub fn focus(&self) -> Focus {
         let mut s = self.shared.lock().unwrap();
         s.asked = Some(Instant::now());
-        s.spot
+        s.focus
     }
 }
 
 fn poll_loop(hypr: &Path, shared: &Mutex<Shared>, paused: &AtomicBool) {
     let path = config_path();
-    let mut cfg = Config::default();
+    let mut file = File::default();
     let mut mtime: Option<SystemTime> = None;
     let mut warned_kitty = false;
     loop {
@@ -157,37 +190,40 @@ fn poll_loop(hypr: &Path, shared: &Mutex<Shared>, paused: &AtomicBool) {
             let m = std::fs::metadata(p).and_then(|m| m.modified()).ok();
             if m != mtime {
                 mtime = m;
-                cfg = match m.map(|_| load(p)) {
-                    None => Config::default(),
+                file = match m.map(|_| load(p)) {
+                    None => File::default(),
                     Some(Ok(c)) => {
                         eprintln!("wall-hunt: read {}", p.display());
                         c
                     }
                     Some(Err(e)) => {
                         eprintln!("wall-hunt: {}: {e}; using the defaults", p.display());
-                        Config::default()
+                        File::default()
                     }
                 };
                 warned_kitty = false;
             }
         }
+        let (cfg, scared) = (&file.terminal, &file.scared);
         let wait = Duration::from_secs_f32(cfg.poll.clamp(0.05, 5.0));
         let active = {
             let s = shared.lock().unwrap();
             s.asked.is_some_and(|t| t.elapsed() < Duration::from_secs(1))
         };
-        let spot = if cfg.enabled && active && !paused.load(Ordering::Relaxed) {
-            find(hypr, &cfg, &mut warned_kitty)
-        } else {
-            None
-        };
-        shared.lock().unwrap().spot = spot;
+        let mut focus = Focus::default();
+        if (cfg.enabled || scared.enabled) && active && !paused.load(Ordering::Relaxed) {
+            match active_window(hypr) {
+                Ok(Some(win)) if cfg.enabled => focus.spot = find(&win, cfg, &mut warned_kitty),
+                Ok(None) if scared.enabled => focus.scared = Some(scared.idle.max(0.0)),
+                _ => {}
+            }
+        }
+        shared.lock().unwrap().focus = focus;
         std::thread::sleep(wait);
     }
 }
 
-fn find(hypr: &Path, cfg: &Config, warned_kitty: &mut bool) -> Option<Spot> {
-    let win = active_window(hypr)?;
+fn find(win: &Window, cfg: &Config, warned_kitty: &mut bool) -> Option<Spot> {
     if !cfg.classes.iter().any(|c| c.eq_ignore_ascii_case(&win.class)) {
         return None;
     }
@@ -346,13 +382,23 @@ struct Window {
     rect: (f64, f64, f64, f64),
 }
 
-fn active_window(sock: &Path) -> Option<Window> {
-    let mut s = UnixStream::connect(sock).ok()?;
-    s.set_read_timeout(Some(Duration::from_millis(100))).ok()?;
-    s.write_all(b"j/activewindow").ok()?;
+/// The focused window; `Ok(None)` when no window has focus (Hyprland then
+/// answers `{}`), `Err` when Hyprland cannot be asked or the answer makes
+/// no sense.
+fn active_window(sock: &Path) -> Result<Option<Window>, ()> {
+    let mut s = UnixStream::connect(sock).map_err(drop)?;
+    s.set_read_timeout(Some(Duration::from_millis(100))).map_err(drop)?;
+    s.write_all(b"j/activewindow").map_err(drop)?;
     let mut reply = String::new();
-    s.read_to_string(&mut reply).ok()?;
-    let v: serde_json::Value = serde_json::from_str(&reply).ok()?;
+    s.read_to_string(&mut reply).map_err(drop)?;
+    let v: serde_json::Value = serde_json::from_str(&reply).map_err(drop)?;
+    if v.as_object().is_some_and(|o| o.is_empty()) {
+        return Ok(None);
+    }
+    window(&v).map(Some).ok_or(())
+}
+
+fn window(v: &serde_json::Value) -> Option<Window> {
     let pair = |k: &str| Some((v[k][0].as_f64()?, v[k][1].as_f64()?));
     let (x, y) = pair("at")?;
     let (w, h) = pair("size")?;

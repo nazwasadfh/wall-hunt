@@ -108,6 +108,9 @@ wall-hunt render scenes/eye-of-yhwh.lwall away.png --gaze 800,400 --look-away
 # The pupil open all the way, as while hashcat runs in a terminal.
 wall-hunt render scenes/eye-of-yhwh.lwall crack.png --gaze 800,400 --crack
 
+# The eye searching in fear, as when nothing has focus and the mouse is still.
+wall-hunt render scenes/eye-of-yhwh.lwall scared.png --time 4 --scared
+
 # Render a frame of the fold-away animation: start folding at 8 s, show 8.5 s.
 wall-hunt render scenes/eye-of-yhwh.lwall fold.png --time 8.5 --close-at 8
 ```
@@ -152,6 +155,8 @@ How it behaves:
   Elsewhere it follows the cursor only over bare desktop.
 - Terminal: on Hyprland the eye turns to a focused terminal while the mouse
   is still, see [Terminal gaze](#terminal-gaze).
+- Nothing focused: on Hyprland, when no window has focus and the mouse is
+  still, the eye darts around in fear, see [Frightened search](#frightened-search).
 - Clicks reach the wallpaper only on bare desktop.
 - Frames are driven by the compositor's frame callbacks. A monitor whose
   wallpaper is fully covered gets none, so a hidden wallpaper does no work.
@@ -200,6 +205,10 @@ look_at = "cursor"        # "cursor", "last_line" or "window"
 pupil = 1.0               # pupil widening while a terminal has focus, 0..2
 poll = 0.25               # seconds between checks
 kitty_socket = "kitty-{pid}"
+
+[scared]
+enabled = true            # dart around in fear while no window has focus
+idle = 3.0                # seconds the mouse must be still first
 ```
 
 See [Terminal gaze](#terminal-gaze) for what each one does, and for the two
@@ -387,6 +396,24 @@ second, and kitty only while a kitty window has focus, both over local
 sockets. While a terminal has focus it also reads the terminal's settings
 and the process list in `/proc`. It sleeps while the wallpaper is paused or
 hidden. Drawing is not affected.
+
+## Frightened search
+
+On Hyprland, when no window has focus (an empty workspace, for example) and
+the mouse has not moved for 3 seconds, the eye starts searching for
+something in fear: it jumps from spot to spot every 0.1 to 0.6 seconds,
+mostly to the edge of what it can see and sometimes back near the last
+spot, and its pupil widens and trembles. Moving the mouse brings back its
+attention to the cursor at once; focusing a window ends the search too.
+
+Settings, in section `[scared]` of `~/.config/wall-hunt/config.toml`:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `true` | `false` turns the search off; the eye then follows the cursor or wanders as before |
+| `idle` | `3.0` | seconds the mouse must stay still before the search starts; `0` starts it as soon as nothing has focus |
+
+The search works even with `[terminal] enabled = false`.
 
 ## Pause over IPC
 

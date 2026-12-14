@@ -26,7 +26,7 @@ USAGE:
   wall-hunt pack <scene.toml> [out.lwall]
   wall-hunt unpack <scene.lwall> [out.toml]
   wall-hunt info <scene.lwall|scene.toml>
-  wall-hunt render <scene> <out.png> [--time SECONDS] [--size WxH] [--mouse X,Y] [--gaze X,Y] [--look-away] [--crack] [--click-at SECONDS] [--close-at SECONDS] [ACCENT]
+  wall-hunt render <scene> <out.png> [--time SECONDS] [--size WxH] [--mouse X,Y] [--gaze X,Y] [--look-away] [--crack] [--scared] [--click-at SECONDS] [--close-at SECONDS] [ACCENT]
 
 Preview keys: Esc/Q quit, F fullscreen, R regrow, Space pause.
 In preview and daemon mode, the scene file is reloaded when it changes.
@@ -211,6 +211,8 @@ fn render(args: &[String]) -> Result<()> {
         (Some(g), true) => Some(Gaze { crack: true, ..g }),
         (None, true) => Some(Gaze { crack: true, ..Gaze::default() }),
     };
+    // As while no window has focus and the mouse is still.
+    let scared = args.iter().any(|a| a == "--scared");
     let click_at: Option<f32> = flag(args, "--click-at").map(str::parse).transpose()?;
     let close_at: Option<f32> = flag(args, "--close-at").map(str::parse).transpose()?;
     let aspect = w as f32 / h as f32;
@@ -225,7 +227,7 @@ fn render(args: &[String]) -> Result<()> {
         if close_at.is_some_and(|c| t >= c) {
             world.close();
         }
-        let input = Input { mouse: mouse.unwrap_or_default(), inside: mouse.is_some(), click, gaze };
+        let input = Input { mouse: mouse.unwrap_or_default(), inside: mouse.is_some(), click, gaze, scared };
         world.update(dt, input, aspect);
     }
     let mut insts = Vec::new();

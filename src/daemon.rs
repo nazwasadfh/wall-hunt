@@ -355,7 +355,7 @@ impl Daemon {
     fn draw(&mut self, qh: &QueueHandle<Self>, i: usize) {
         self.reload_if_changed();
         let global = self.cursor();
-        let spot = self.terminal.as_ref().and_then(|t| t.spot());
+        let focus = self.terminal.as_ref().map(|t| t.focus()).unwrap_or_default();
         let still = self.moved_at.elapsed().as_secs_f32();
         let period = Duration::from_secs_f64(1.0 / self.fps() as f64);
         let out = &mut self.outs[i];
@@ -384,7 +384,8 @@ impl Daemon {
             inside: local.is_some(),
             click: std::mem::take(&mut out.click),
             // The terminal may be on another monitor: the eye looks that way.
-            gaze: spot.map(|s| Gaze { at: to_canvas(s.at.0 - lx, s.at.1 - ly), look: still >= s.idle, dilate: s.dilate, away: s.away, crack: s.crack }),
+            gaze: focus.spot.map(|s| Gaze { at: to_canvas(s.at.0 - lx, s.at.1 - ly), look: still >= s.idle, dilate: s.dilate, away: s.away, crack: s.crack }),
+            scared: focus.scared.is_some_and(|idle| still >= idle),
         };
         let aspect = w as f32 / h as f32;
         out.world.update(dt, input, aspect);

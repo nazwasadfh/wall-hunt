@@ -45,3 +45,13 @@ crackers = ["hashcat", "aircrack-ng", "airmon-ng", "airodump-ng", "aireplay-ng"]
 #   allow_remote_control socket-only
 #   listen_on unix:${XDG_RUNTIME_DIR}/kitty
 kitty_socket = "kitty-{pid}"
+
+# Frightened search (Hyprland only): while no window has focus (an empty
+# workspace) and the mouse has been still for `idle` seconds, the eye darts
+# around as if searching for something in fear. Moving the mouse stops it.
+[scared]
+# false turns it off.
+enabled = true
+
+# Seconds the mouse must stay still before the search starts.
+idle = 3.0

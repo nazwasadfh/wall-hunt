@@ -16,6 +16,9 @@ pub struct Input {
     pub click: bool,
     /// Set while a terminal has focus (see `gaze.rs`).
     pub gaze: Option<Gaze>,
+    /// No window has focus and the mouse has been still a while: eyes dart
+    /// around as if searching for something in fear.
+    pub scared: bool,
 }
 
 /// Where eyes look instead of the cursor.
@@ -317,6 +320,9 @@ struct EyeRt {
     /// Strokes of `pupil_text` in font units, centred, and their radius.
     text: Vec<Vec<[f32; 2]>>,
     text_radius: f32,
+    /// Where the frightened search looks now, and when it jumps next.
+    dart: Vec2,
+    next_dart: f32,
 }
 
 const BLINK_TIME: f32 = 0.22;
@@ -331,7 +337,18 @@ impl EyeRt {
         let next_blink = rng.range(cfg.blink[0], cfg.blink[1].max(cfg.blink[0]));
         let (text, text_radius) = crate::font::block(&cfg.pupil_text);
         let text_radius = text_radius.max(1.0);
-        EyeRt { cfg, rng, look: Vec2::ZERO, pupil: 0.6, next_blink, blink_age: BLINK_TIME, text, text_radius }
+        EyeRt {
+            cfg,
+            rng,
+            look: Vec2::ZERO,
+            pupil: 0.6,
+            next_blink,
+            blink_age: BLINK_TIME,
+            text,
+            text_radius,
+            dart: Vec2::ZERO,
+            next_dart: 0.0,
+        }
     }
 
     fn update(&mut self, w: &Ctx, dt: f32) {
@@ -350,14 +367,31 @@ impl EyeRt {
         } else if let (true, Some(g)) = (w.eye_tracking, w.gaze) {
             // A terminal: looked at straight, wherever the cursor is.
             ((g - c) / reach).clamp_length_max(1.0)
+        } else if w.scared {
+            // Nothing has focus: dart from one spot to the next, mostly
+            // near the edge of what the eye can see, now and then a quick
+            // look back close to the last one.
+            if w.t >= self.next_dart {
+                let a = self.rng.range(0.0, TAU);
+                let r = self.rng.range(0.55, 1.0);
+                let next = dir(a) * r;
+                self.dart = if self.rng.f() < 0.25 {
+                    (self.dart + vec2(self.rng.sym(0.35), self.rng.sym(0.35))).clamp_length_max(1.0)
+                } else {
+                    next
+                };
+                self.next_dart = w.t + self.rng.range(0.12, 0.6);
+            }
+            self.dart
         } else if w.eye_tracking && w.presence > 0.01 {
             (to / reach).clamp_length_max(1.0) * w.presence
         } else {
             // Idle: slow wandering glances.
             vec2((w.t * 0.23).sin() * 0.6 + (w.t * 0.71).sin() * 0.2, (w.t * 0.17).cos() * 0.4)
         };
-        // Saccade-like: fast but not instant.
-        self.look += (goal - self.look) * (1.0 - (-dt * 9.0).exp());
+        // Saccade-like: fast but not instant; frightened ones snap.
+        let speed = if w.scared && w.away.is_none() { 28.0 } else { 9.0 };
+        self.look += (goal - self.look) * (1.0 - (-dt * speed).exp());
 
         // The cursor is a lantern: the closer it is, the narrower the pupil.
         // Reacts across most of the screen, strongest close to the eye.
@@ -366,6 +400,8 @@ impl EyeRt {
         // A focused terminal widens it: the eye is reading.
         let wide = self.cfg.pupil_max.clamp(0.1, 1.0);
         let pupil_goal = wide - near * (wide - 0.1) + w.dilate * 0.3;
+        // Fear widens it too, and it trembles.
+        let pupil_goal = if w.scared { pupil_goal + 0.3 + 0.06 * (w.t * 23.0).sin() } else { pupil_goal };
         // A password cracker at work: the pupil opens all the way, fast,
         // whatever the cursor and the settings say.
         let (pupil_goal, rate) = if w.crack { (pupil_goal.max(PUPIL_FULL), 8.0) } else { (pupil_goal, 3.0) };
@@ -1163,6 +1199,8 @@ struct Ctx<'a> {
     away: Option<Vec2>,
     /// A password cracker runs in the focused terminal.
     crack: bool,
+    /// Nothing has focus and the mouse is still: frightened search.
+    scared: bool,
     click: bool,
     click_pos: Vec2,
     eye_tracking: bool,
@@ -1337,6 +1375,7 @@ impl World {
             dilate: self.dilate,
             away: input.gaze.filter(|g| g.away).map(|g| g.at),
             crack: input.gaze.is_some_and(|g| g.crack),
+            scared: input.scared,
             click,
             click_pos: self.mouse,
             eye_tracking: it.eye_tracking,
