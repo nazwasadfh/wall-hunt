@@ -323,6 +323,9 @@ struct EyeRt {
     /// Where the frightened search looks now, and when it jumps next.
     dart: Vec2,
     next_dart: f32,
+    /// Idle glance: where the eye looks now, and when it moves on.
+    glance: Vec2,
+    next_glance: f32,
 }
 
 const BLINK_TIME: f32 = 0.22;
@@ -348,6 +351,8 @@ impl EyeRt {
             text_radius,
             dart: Vec2::ZERO,
             next_dart: 0.0,
+            glance: Vec2::ZERO,
+            next_glance: 0.0,
         }
     }
 
@@ -360,6 +365,7 @@ impl EyeRt {
         } else {
             Vec2::splat(self.cfg.size * 2.5)
         };
+        let mut idle = false;
         let goal = if let Some(a) = w.away {
             // A password is being typed there: look the other way, as far
             // as the eye turns, and up if the terminal is right behind it.
@@ -386,11 +392,22 @@ impl EyeRt {
         } else if w.eye_tracking && w.presence > 0.01 {
             (to / reach).clamp_length_max(1.0) * w.presence
         } else {
-            // Idle: slow wandering glances.
-            vec2((w.t * 0.23).sin() * 0.6 + (w.t * 0.71).sin() * 0.2, (w.t * 0.17).cos() * 0.4)
+            // Idle: quick glances at random spots, held for a random
+            // while; now and then back to the middle.
+            idle = true;
+            if w.t >= self.next_glance {
+                self.glance = if self.rng.f() < 0.2 {
+                    Vec2::ZERO
+                } else {
+                    vec2(self.rng.sym(0.8), self.rng.sym(0.6)).clamp_length_max(1.0)
+                };
+                self.next_glance = w.t + self.rng.range(0.4, 3.5);
+            }
+            self.glance
         };
-        // Saccade-like: fast but not instant; frightened ones snap.
-        let speed = if w.scared && w.away.is_none() { 28.0 } else { 9.0 };
+        // Saccade-like: fast but not instant; frightened ones and idle
+        // glances snap.
+        let speed = if w.scared && w.away.is_none() { 28.0 } else if idle { 20.0 } else { 9.0 };
         self.look += (goal - self.look) * (1.0 - (-dt * speed).exp());
 
         // The cursor is a lantern: the closer it is, the narrower the pupil.
