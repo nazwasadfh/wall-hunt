@@ -185,6 +185,7 @@ fn poll_loop(hypr: &Path, shared: &Mutex<Shared>, paused: &AtomicBool) {
     let mut file = File::default();
     let mut mtime: Option<SystemTime> = None;
     let mut warned_kitty = false;
+    let mut kitty = None;
     loop {
         if let Some(p) = &path {
             let m = std::fs::metadata(p).and_then(|m| m.modified()).ok();
@@ -213,7 +214,7 @@ fn poll_loop(hypr: &Path, shared: &Mutex<Shared>, paused: &AtomicBool) {
         let mut focus = Focus::default();
         if (cfg.enabled || scared.enabled) && active && !paused.load(Ordering::Relaxed) {
             match active_window(hypr) {
-                Ok(Some(win)) if cfg.enabled => focus.spot = find(&win, cfg, &mut warned_kitty),
+                Ok(Some(win)) if cfg.enabled => focus.spot = find(&win, cfg, &mut kitty, &mut warned_kitty),
                 Ok(None) if scared.enabled => focus.scared = Some(scared.idle.max(0.0)),
                 _ => {}
             }
@@ -223,7 +224,7 @@ fn poll_loop(hypr: &Path, shared: &Mutex<Shared>, paused: &AtomicBool) {
     }
 }
 
-fn find(win: &Window, cfg: &Config, warned_kitty: &mut bool) -> Option<Spot> {
+fn find(win: &Window, cfg: &Config, kitty: &mut Option<KittyWin>, warned_kitty: &mut bool) -> Option<Spot> {
     if !cfg.classes.iter().any(|c| c.eq_ignore_ascii_case(&win.class)) {
         return None;
     }
@@ -235,7 +236,7 @@ fn find(win: &Window, cfg: &Config, warned_kitty: &mut bool) -> Option<Spot> {
         Target::Window => fallback,
         target => {
             let sock = kitty_socket(&cfg.kitty_socket, win.pid);
-            match kitty_cell(&sock, target) {
+            match kitty_cell(&sock, target, kitty) {
                 Ok(((col, row, cols, rows), pid)) => {
                     inner = pid;
                     let cx = x + w * ((col as f64 + 0.5) / cols.max(1) as f64).min(1.0);
@@ -257,7 +258,7 @@ fn find(win: &Window, cfg: &Config, warned_kitty: &mut bool) -> Option<Spot> {
     };
     // Without kitty's word on which window has focus, every shell of the
     // terminal counts.
-    let procs = if cfg.look_away_on_password || !cfg.crackers.is_empty() { processes() } else { Vec::new() };
+    let procs = if cfg.look_away_on_password || !cfg.crackers.is_empty() { processes_under(win.pid) } else { Vec::new() };
     let pids = inner.map_or_else(|| children_in(win.pid, &procs), |p| vec![p]);
     let away = cfg.look_away_on_password && pids.iter().any(|&p| password_prompt(p, &procs));
     let crack = cracking(&pids, &cfg.crackers, &procs);
@@ -350,17 +351,48 @@ struct Proc {
 /// Every process, from `/proc/*/stat`, which anyone may read.
 fn processes() -> Vec<Proc> {
     let Ok(dir) = std::fs::read_dir("/proc") else { return Vec::new() };
-    dir.filter_map(|e| {
-        let pid: i64 = e.ok()?.file_name().to_str()?.parse().ok()?;
-        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-        // `pid (comm) state ppid pgrp session tty_nr tpgid ...`; comm may
-        // hold spaces and parentheses.
-        let (open, close) = (stat.find('(')?, stat.rfind(')')?);
-        let f: Vec<i64> = stat[close + 1..].split_whitespace().skip(1).take(6).map_while(|x| x.parse().ok()).collect();
-        let [ppid, pgrp, _, _, tpgid, ..] = f[..] else { return None };
-        Some(Proc { pid, ppid, pgrp, tpgid, comm: stat[open + 1..close].to_owned() })
-    })
-    .collect()
+    dir.filter_map(|e| proc_stat(e.ok()?.file_name().to_str()?.parse().ok()?)).collect()
+}
+
+/// The processes below `root` (not `root` itself), at any depth. Much
+/// cheaper than `processes`: it reads a dozen files instead of every
+/// process's. Uses `/proc/PID/task/TID/children`; on a kernel without it,
+/// falls back to every process, which holds the same subtree.
+fn processes_under(root: i64) -> Vec<Proc> {
+    let Some(first) = children_of(root) else { return processes() };
+    let mut out = Vec::new();
+    let mut todo = first;
+    while let Some(pid) = todo.pop() {
+        // A process may exit while we look: then it is simply left out.
+        let Some(p) = proc_stat(pid) else { continue };
+        todo.extend(children_of(pid).unwrap_or_default());
+        out.push(p);
+    }
+    out
+}
+
+/// Direct children of `pid`, from every thread's `children` file; None if
+/// there is no such file.
+fn children_of(pid: i64) -> Option<Vec<i64>> {
+    let mut out = Vec::new();
+    let mut any = false;
+    for task in std::fs::read_dir(format!("/proc/{pid}/task")).ok()?.flatten() {
+        let Ok(text) = std::fs::read_to_string(task.path().join("children")) else { continue };
+        any = true;
+        out.extend(text.split_whitespace().filter_map(|x| x.parse::<i64>().ok()));
+    }
+    any.then_some(out)
+}
+
+/// One process, from `/proc/PID/stat`.
+fn proc_stat(pid: i64) -> Option<Proc> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // `pid (comm) state ppid pgrp session tty_nr tpgid ...`; comm may hold
+    // spaces and parentheses.
+    let (open, close) = (stat.find('(')?, stat.rfind(')')?);
+    let f: Vec<i64> = stat[close + 1..].split_whitespace().skip(1).take(6).map_while(|x| x.parse().ok()).collect();
+    let [ppid, pgrp, _, _, tpgid, ..] = f[..] else { return None };
+    Some(Proc { pid, ppid, pgrp, tpgid, comm: stat[open + 1..close].to_owned() })
 }
 
 /// Pids of the direct children of `pid`.
@@ -450,9 +482,20 @@ fn kitty_cmd(sock: &Path, cmd: &str, payload: serde_json::Value) -> Result<serde
 /// rows).
 type Cell = (usize, usize, usize, usize);
 
-/// The cell to look at in kitty's active window, and the pid of the
-/// program kitty started in that window.
-fn kitty_cell(sock: &Path, target: Target) -> Result<(Cell, Option<i64>), String> {
+/// kitty's focused window, as `ls` last described it.
+struct KittyWin {
+    sock: PathBuf,
+    id: i64,
+    cols: usize,
+    rows: usize,
+    /// The program kitty started in the window.
+    pid: Option<i64>,
+}
+
+/// Asks kitty which window has focus. Slow for kitty (a few milliseconds:
+/// it gathers the window's environment and processes), so `kitty_cell`
+/// keeps the answer while that window keeps focus.
+fn kitty_focused(sock: &Path) -> Result<KittyWin, String> {
     let list = kitty_cmd(sock, "ls", serde_json::json!({ "match": "state:focused" }))?;
     let list: serde_json::Value = serde_json::from_str(list.as_str().ok_or("no window list")?).map_err(|e| e.to_string())?;
     let win = list
@@ -463,18 +506,66 @@ fn kitty_cell(sock: &Path, target: Target) -> Result<(Cell, Option<i64>), String
         .flat_map(|tab| tab["windows"].as_array().into_iter().flatten())
         .next()
         .ok_or("no focused kitty window")?;
-    let cols = win["columns"].as_u64().ok_or("no column count")? as usize;
-    let rows = win["lines"].as_u64().ok_or("no line count")? as usize;
-    let pid = win["pid"].as_i64();
+    Ok(KittyWin {
+        sock: sock.to_owned(),
+        id: win["id"].as_i64().ok_or("no window id")?,
+        cols: win["columns"].as_u64().ok_or("no column count")? as usize,
+        rows: win["lines"].as_u64().ok_or("no line count")? as usize,
+        pid: win["pid"].as_i64(),
+    })
+}
 
+/// The screen of kitty window `id`, with cursor and wrap markers; fails
+/// once that window has lost focus.
+fn kitty_text(sock: &Path, id: i64) -> Result<String, String> {
     let text = kitty_cmd(
         sock,
         "get-text",
-        serde_json::json!({ "match": "state:focused", "extent": "screen", "cursor": true, "wrap_markers": true }),
+        serde_json::json!({ "match": format!("id:{id} and state:focused"), "extent": "screen", "cursor": true, "wrap_markers": true }),
     )?;
-    let text = text.as_str().ok_or("no text")?;
-    let (col, row) = last_cell(text, target).ok_or("empty screen")?;
-    Ok(((col.min(cols.saturating_sub(1)), row.min(rows.saturating_sub(1)), cols, rows), pid))
+    text.as_str().map(str::to_owned).ok_or_else(|| "no text".into())
+}
+
+/// Rows and columns of the terminal `pid` runs in, straight from its tty.
+fn tty_size(pid: i64) -> Option<(usize, usize)> {
+    let tty = std::fs::read_link(format!("/proc/{pid}/fd/0")).ok()?;
+    if !tty.starts_with("/dev/pts") {
+        return None;
+    }
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(&tty)
+        .ok()?;
+    // SAFETY: the fd is open for the call; TIOCGWINSZ only fills `ws`.
+    let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
+    if unsafe { libc::ioctl(f.as_raw_fd(), libc::TIOCGWINSZ, &mut ws) } != 0 || ws.ws_row == 0 || ws.ws_col == 0 {
+        return None;
+    }
+    Some((ws.ws_row as usize, ws.ws_col as usize))
+}
+
+/// The cell to look at in kitty's active window, and the pid of the
+/// program kitty started in that window. `cache` keeps `ls`'s answer
+/// between calls: `get-text` only matches the window while it has focus,
+/// so `ls` runs again just when focus has moved.
+fn kitty_cell(sock: &Path, target: Target, cache: &mut Option<KittyWin>) -> Result<(Cell, Option<i64>), String> {
+    let cached = cache.as_ref().filter(|c| c.sock == sock).and_then(|c| kitty_text(sock, c.id).ok());
+    let text = match cached {
+        Some(t) => t,
+        None => {
+            *cache = None;
+            let win = kitty_focused(sock)?;
+            let t = kitty_text(sock, win.id)?;
+            *cache = Some(win);
+            t
+        }
+    };
+    let win = cache.as_ref().expect("filled above");
+    // The size may have changed since `ls` (a resize): the tty knows.
+    let (rows, cols) = win.pid.and_then(tty_size).unwrap_or((win.rows, win.cols));
+    let (col, row) = last_cell(&text, target).ok_or("empty screen")?;
+    Ok(((col.min(cols.saturating_sub(1)), row.min(rows.saturating_sub(1)), cols, rows), win.pid))
 }
 
 /// Finds the cell to look at in `get-text` output with cursor and wrap
@@ -534,7 +625,7 @@ mod tests {
     fn live_kitty() {
         let sock = std::env::var("WALL_HUNT_TEST_KITTY").expect("WALL_HUNT_TEST_KITTY");
         for t in [Target::LastLine, Target::Cursor] {
-            let cell = kitty_cell(Path::new(&sock), t);
+            let cell = kitty_cell(Path::new(&sock), t, &mut None);
             println!("{t:?}: {cell:?}");
             assert!(cell.is_ok());
         }
@@ -575,6 +666,24 @@ mod tests {
         assert!(children(me).contains(&(c.id() as i64)));
         c.kill().ok();
         c.wait().ok();
+    }
+
+    /// The cheap walk finds the same processes below us as the full scan,
+    /// grandchildren included.
+    #[test]
+    fn walks_the_subtree() {
+        let me = std::process::id() as i64;
+        let mut c = std::process::Command::new("sh").args(["-c", "sleep 2; :"]).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let sh = c.id() as i64;
+        let under = processes_under(me);
+        let all = processes();
+        let sleep = all.iter().find(|p| p.ppid == sh && p.comm == "sleep").expect("sleep under sh").pid;
+        c.kill().ok();
+        c.wait().ok();
+        assert!(under.iter().any(|p| p.pid == sh));
+        assert!(under.iter().any(|p| p.pid == sleep && p.ppid == sh));
+        assert!(!under.iter().any(|p| p.pid == me));
     }
 
     /// A cracker anywhere below the shell counts, by name only.

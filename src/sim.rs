@@ -541,12 +541,16 @@ struct Seg {
     birth: f32,
     dur: f32,
     level: u32,
-    phase: f32,
+    /// sin and cos of the sway phase and of 2.3 times it, so the sway
+    /// needs no sine per segment per frame.
+    phase: [f32; 4],
     bend: f32,
     bend_v: f32,
     start: Vec2,
     end: Vec2,
     angle: f32,
+    /// `dir(angle)`, kept for the leaves on this segment.
+    dir: Vec2,
     vis: f32,
     /// Growth order: 0 at the trunk base, near 1 at the last tips.
     order: f32,
@@ -628,12 +632,16 @@ impl TreeGen<'_> {
                 birth,
                 dur: seg_len,
                 level,
-                phase: self.rng.range(0.0, TAU),
+                phase: {
+                    let ph = self.rng.range(0.0, TAU);
+                    [ph.sin(), ph.cos(), (ph * 2.3).sin(), (ph * 2.3).cos()]
+                },
                 bend: 0.0,
                 bend_v: 0.0,
                 start: Vec2::ZERO,
                 end: Vec2::ZERO,
                 angle: 0.0,
+                dir: Vec2::X,
                 vis: 0.0,
                 order: 0.0,
             });
@@ -738,6 +746,9 @@ impl Tree {
         let origin = vec2(self.cfg.x, self.cfg.y);
         let sway = self.cfg.sway.to_radians();
         let radius = w.repel_radius;
+        // sin(a + b) = sin a cos b + cos a sin b, with b the segment's phase.
+        let (s1, c1) = (w.t * 0.7).sin_cos();
+        let (s2, c2) = (w.t * 1.9).sin_cos();
         for i in 0..self.segs.len() {
             let (base_angle, start) = match self.segs[i].parent {
                 Some(p) => (self.segs[p].angle, self.segs[p].end),
@@ -748,12 +759,14 @@ impl Tree {
             };
             let s = &mut self.segs[i];
             let lv = s.level as f32;
-            let wave = (w.t * 0.7 + s.phase).sin() * 0.7 + (w.t * 1.9 + s.phase * 2.3).sin() * 0.3;
+            let [ps, pc, ps2, pc2] = s.phase;
+            let wave = (s1 * pc + c1 * ps) * 0.7 + (s2 * pc2 + c2 * ps2) * 0.3;
             s.angle = base_angle + s.rel + sway * wave * (0.25 + lv * 0.3) + s.bend;
             s.start = start;
             let g = ((tg - s.birth) / s.dur).clamp(0.0, 1.0).min(fold_keep(w.fold, s.order));
             s.vis = s.len * g;
-            s.end = start + dir(s.angle) * s.vis;
+            s.dir = dir(s.angle);
+            s.end = start + s.dir * s.vis;
 
             // Push away from the cursor.
             let mut target = 0.0;
@@ -762,7 +775,7 @@ impl Tree {
                 let dist = d.length();
                 if dist < radius {
                     let f = (1.0 - dist / radius).powi(2) * w.repel_strength * w.presence;
-                    let perp = dir(s.angle).perp();
+                    let perp = s.dir.perp();
                     let sign = perp.dot(d).signum();
                     target = sign * f * 0.45 / (1.0 + s.r0 * 0.06);
                 }
@@ -771,7 +784,7 @@ impl Tree {
         }
         for l in &mut self.leaves {
             let s = &self.segs[l.seg];
-            let at = s.start + dir(s.angle) * s.vis * l.t;
+            let at = s.start + s.dir * s.vis * l.t;
             let mut target = 0.0;
             if w.presence > 0.0 && radius > 0.0 {
                 let d = at - m;
@@ -801,13 +814,14 @@ impl Tree {
             }
             spring(&mut l.bend, &mut l.bend_v, target, 60.0, 6.0, dt);
         }
+        let (drag, spin_drag) = ((-dt * 1.4).exp(), (-dt * 0.5).exp());
         for f in &mut self.falling {
             f.vel.y += 160.0 * dt;
-            f.vel *= (-dt * 1.4).exp();
+            f.vel *= drag;
             f.vel.x += (w.t * 2.0 + f.seed * 30.0).sin() * 40.0 * dt;
             f.pos += f.vel * dt;
             f.rot += f.rotv * dt;
-            f.rotv *= (-dt * 0.5).exp();
+            f.rotv *= spin_drag;
         }
         self.falling.retain(|f| f.pos.y < 700.0 && f.pos.x.abs() < w.half_width + 200.0);
     }
@@ -832,7 +846,7 @@ impl Tree {
             if g <= 0.0 {
                 continue;
             }
-            let at = s.start + dir(s.angle) * s.vis * l.t;
+            let at = s.start + s.dir * s.vis * l.t;
             let flutter = (w.t * (1.3 + l.seed) + l.seed * 40.0).sin() * 0.08;
             let a = s.angle + l.rel + flutter + l.bend;
             let len = l.size * g;
@@ -1036,12 +1050,13 @@ impl PartRt {
 
     fn update(&mut self, w: &Ctx, m: Vec2, dt: f32) {
         let hw = w.half_width + 80.0;
+        let ease = 1.0 - (-dt * 0.8).exp();
         for p in &mut self.ps {
             let goal = vec2(
                 self.cfg.wind + (w.t * 0.8 + p.seed * 20.0).sin() * 25.0,
                 self.cfg.speed * p.z,
             );
-            p.vel += (goal - p.vel) * (1.0 - (-dt * 0.8).exp());
+            p.vel += (goal - p.vel) * ease;
             if w.gusts && w.presence > 0.0 {
                 let d = (p.pos - m).length();
                 if d < 260.0 {
