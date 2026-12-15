@@ -344,7 +344,7 @@ const BEAT_HOLD: f32 = 4.0;
 const HIT_SETTLE: f32 = 0.3;
 const HIT_FADE: f32 = 0.3;
 /// How much wider a hit of full strength kicks the pupil.
-const HIT_PUPIL: f32 = 0.3;
+const HIT_PUPIL: f32 = 0.45;
 /// Widest pupil, while a password cracker runs: it fills the whole iris
 /// (the shader draws it at radius `mix(0.12, 0.7, pupil)`, about 1.02; the
 /// iris ends at 1).
@@ -399,7 +399,7 @@ impl EyeRt {
             // hits; the random timer waits until they stop.
             around = true;
             if w.beat > 0.0 {
-                self.dart = self.beat_spot(self.dart, w.beat, 0.65);
+                self.dart = self.beat_spot(self.dart, w.beat, 0.7);
                 self.next_dart = w.t + BEAT_HOLD;
                 self.hit = Some((w.t, w.beat));
             } else if w.t >= self.next_dart {
@@ -424,7 +424,7 @@ impl EyeRt {
             idle = true;
             around = true;
             if w.beat > 0.0 {
-                self.glance = self.beat_spot(self.glance, w.beat, 0.45);
+                self.glance = self.beat_spot(self.glance, w.beat, 0.6);
                 self.next_glance = w.t + BEAT_HOLD;
                 self.hit = Some((w.t, w.beat));
             } else if w.t >= self.next_glance {
@@ -446,9 +446,10 @@ impl EyeRt {
             None => goal,
         };
         // Saccade-like: fast but not instant; frightened ones and idle
-        // glances snap, and hits in the music the faster the stronger.
-        let speed = if let Some((_, s)) = hit {
-            18.0 + 24.0 * s
+        // glances snap, and hits in the music at once: most of the way in
+        // the first frame at 30 fps.
+        let speed = if hit.is_some() {
+            50.0
         } else if w.scared && w.away.is_none() {
             28.0
         } else if idle {
@@ -488,18 +489,12 @@ impl EyeRt {
     }
 
     /// Where to look after a hit of strength `s` (0 to 1) in the music:
-    /// a strong one throws the eye to the other side from `from`, `reach`
-    /// of the way out or, the stronger, up to 0.35 further; a soft one
-    /// nudges it a little, and a little back towards the middle.
+    /// the other side from `from`, always far enough to see, `reach` of the
+    /// way out and, the stronger the hit, up to all the way.
     fn beat_spot(&mut self, from: Vec2, s: f32, reach: f32) -> Vec2 {
-        let to = if s >= 0.5 {
-            let side = if from.x > 0.0 { -1.0 } else { 1.0 };
-            let far = (reach + 0.7 * (s - 0.5)) * self.rng.range(0.9, 1.1);
-            vec2(side * far, self.rng.sym(0.2 + 0.3 * s))
-        } else {
-            from * 0.85 + dir(self.rng.range(0.0, TAU)) * (0.1 + 0.4 * s)
-        };
-        to.clamp_length_max(1.0)
+        let side = if from.x > 0.0 { -1.0 } else { 1.0 };
+        let far = (reach + (1.0 - reach) * s) * self.rng.range(0.92, 1.0);
+        vec2(side * far, self.rng.sym(0.35)).clamp_length_max(1.0)
     }
 
     /// Iris centre in eye units.

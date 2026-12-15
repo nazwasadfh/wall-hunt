@@ -57,9 +57,9 @@ enabled = true
 idle = 3.0
 
 # Music beat: while music plays, an eye that looks around (the frightened
-# search above, or idle glances when the cursor is on another monitor) moves
-# on every hit of the music instead of looking around at random: a strong
-# hit throws it to the other side, a soft one nudges it. Needs cava;
+# search above, or idle glances when the cursor is on another monitor) is
+# thrown from side to side on the accents of the music (kick, snare) instead
+# of looking around at random. Needs cava;
 # wall-hunt runs it with its own config and leaves yours alone.
 [music]
 # false turns it off and does not run cava.

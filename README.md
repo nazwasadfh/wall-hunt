@@ -159,8 +159,8 @@ How it behaves:
   is still, see [Terminal gaze](#terminal-gaze).
 - Nothing focused: on Hyprland, when no window has focus and the mouse is
   still, the eye darts around in fear, see [Frightened search](#frightened-search).
-- Music: while music plays, the eye moves on every hit of the music, as far
-  as the hit is strong, instead of looking around at random, see [Music beat](#music-beat). Needs cava.
+- Music: while music plays, the eye is thrown from side to side on the
+  accents of the music, instead of looking around at random, see [Music beat](#music-beat). Needs cava.
 - Clicks reach the wallpaper only on bare desktop.
 - Frames are driven by the compositor's frame callbacks. A monitor whose
   wallpaper is fully covered gets none, so a hidden wallpaper does no work.
@@ -431,12 +431,12 @@ plays, the eye jumps on the beat instead, see [Music beat](#music-beat).
 
 ## Music beat
 
-While music plays, an eye that looks around moves on every hit of the
-music instead of looking around at random: a strong hit throws it to the
-other side (the stronger, the further and the faster), a soft one just
-nudges it. After each hit it settles back a little as the sound fades, and
-its pupil kicks wider for a moment, by the hit's strength. The hits come as
-unevenly as they do in the song; no tempo is imposed. This applies
+While music plays, an eye that looks around follows the accents of the
+music (kick, snare and other strong hits) instead of looking around at
+random: each one throws it to the other side at once, the stronger the
+hit, the further. After each hit it settles back a little as the sound
+fades, and its pupil kicks wider for a moment, by the hit's strength. The
+hits come as unevenly as they do in the song; no tempo is imposed. This applies
 to the [frightened search](#frightened-search) and to the quick idle
 glances when the eye has nothing to watch (the cursor is on another
 monitor, or the scene turns `eye_tracking` off). It never takes the eye off
@@ -450,15 +450,16 @@ wall-hunt runs it with a config of its own, written to
 not touched.
 
 The bands are compressed the way the ear hears loudness (logarithmically),
-so a quiet band rising counts too. A hit is a peak of the spectral flux
-(how much all the bands rose since the last frame) well above its average
-over the last half second, at most 10 a second. Drums, claps and plucked
-or struck notes give hits; held notes and a steady bass line do not. A
-hit's strength is how far it rose above that average, against the
-strongest hit of the last few seconds. On three songs (folk, hardstyle,
-folk dance) about 95% of the hits fall on onsets found in the audio
-itself, and 70 to 90% of the clearly heard accents (6 dB or more) give a
-hit. Sound must go on for a second
+so a quiet band rising counts too. A hit is the first frame where the
+spectral flux (how much the bands rose since the last frame, counting the
+kick and snare bands fully, the top ones little or not at all) rises above
+twice its average over the last half second, at most about 6 a second.
+The kick, the snare and other strong accents give hits; hi-hats, small
+notes, held notes and a steady bass line do not. A hit's strength is how
+far it rose above that bar, against the strongest hit of the last few
+seconds. On three songs (folk, hardstyle, folk dance) 2 to 3 hits a
+second come, and 74 to 88% of the clearly heard accents (6 dB or more)
+give one. Sound must go on for a second
 before it counts as music, so a notification does not move the eye. cava
 itself adds about 25 ms.
 
@@ -732,7 +733,7 @@ pointing down. Wider screens show more of the canvas at the sides.
 | `src/theme.rs` | accent colours: fixed, or read from Illogical Impulse, with fading |
 | `src/daemon.rs` | the layer-shell wallpaper daemon: one surface per monitor, frame callbacks, Hyprland cursor, mpv-style IPC, pid file |
 | `src/gaze.rs` | terminal gaze: finds the focused terminal and the end of its text (Hyprland and kitty), reads `config.toml` |
-| `src/beat.rs` | music beat: runs cava, finds the hits of the music and their strength |
+| `src/beat.rs` | music beat: runs cava, finds the accents of the music and their strength |
 | `src/preview.rs` | the winit preview window |
 | `integrations/illogical-impulse/` | the quickshell patch and its install script |
 

@@ -1,12 +1,12 @@
 //! Music beat: while music plays, an eye that looks around (idle, or in its
-//! frightened search) moves on every hit of the music instead of looking
-//! around at random: a strong hit throws it to the other side, a soft one
-//! nudges it.
+//! frightened search) is thrown to the other side on every accent of the
+//! music (kick, snare), the further the stronger, instead of looking around
+//! at random.
 //!
 //! A background thread runs cava (https://github.com/karlstav/cava) with a
 //! config of its own: 8 bands from 50 Hz to 10 kHz, printed as text 60 times
-//! a second. From them it finds the hits (kick, snare, clap, hi-hat, struck
-//! notes) and how strong each one is, see `Hits`. Sound has to go on for a
+//! a second. From them it finds the accents (kick, snare, other strong
+//! hits) and how strong each one is, see `Hits`. Sound has to go on for a
 //! second before it counts as music, so a notification does not move the
 //! eye.
 //!
@@ -263,8 +263,12 @@ fn parse_bands(line: &str) -> Vec<f32> {
         .collect()
 }
 
-/// Hits closer together than this are one hit (0.1 s).
-const MIN_GAP: u32 = (RATE * 0.1) as u32;
+/// Hits closer together than this are one hit (0.15 s).
+const MIN_GAP: u32 = (RATE * 0.15) as u32;
+/// How much each band counts towards a hit, from the lowest (50 Hz) to the
+/// highest (10 kHz): the kick and the snare's body fully, its rattle less,
+/// hi-hats and cymbals hardly or not at all.
+const WEIGHTS: [f32; BANDS] = [1.0, 1.0, 1.0, 1.0, 0.6, 0.4, 0.2, 0.0];
 /// How fast the loudest recent hit, against which strength is measured,
 /// is forgotten: e times in 6 s.
 const PEAK_MEMORY: f32 = RATE * 6.0;
@@ -275,25 +279,28 @@ const MUSIC_GAP: u32 = (RATE * 1.5) as u32;
 /// Below this level, in every band, it is silence.
 const QUIET: f32 = 0.02;
 
-/// Finds every distinct hit in cava's frames (one frame at `RATE`), and how
-/// strong it is.
+/// Finds the accents of the music in cava's frames (one frame at `RATE`),
+/// and how strong each is.
 ///
 /// Onset strength is the spectral flux: how much the bands rose since the
-/// last frame, on average. A hit is a peak of it well above its average
-/// over the last half second, so drums, claps and plucked or struck notes
-/// count, and held notes or a steady bass line do not. Hits come as
-/// unevenly as they do in the music: no tempo is imposed. Its strength is
-/// how far its flux rose above that bar, against how far the strongest hit
-/// of the last few seconds did.
+/// last frame, weighed by `WEIGHTS` towards the drums. A hit is the first
+/// frame it rises well above twice its average over the last half second,
+/// so the kick, the snare and other strong accents count, and hi-hats,
+/// small notes, held notes and a steady bass line do not. Firing as it
+/// crosses, not at its peak, gains a frame. Hits come as unevenly as they
+/// do in the music: no tempo is imposed. Its strength is how far its flux
+/// rose above that bar, against how far the strongest hit of the last few
+/// seconds did.
 struct Hits {
     threshold: f32,
     prev: Vec<f32>,
-    /// Flux of the last two frames, its recent average, and the strongest
-    /// recent peak.
-    before: f32,
+    /// Flux of the last frame, its recent average, and the strongest
+    /// recent hit.
     last: f32,
     avg: f32,
     peak: f32,
+    /// The flux has fallen since the last hit.
+    armed: bool,
     /// Frames since the last hit.
     since: u32,
     /// Frames of sound so far, and of silence since it last sounded.
@@ -306,8 +313,8 @@ impl Hits {
         Hits {
             threshold: threshold.clamp(0.3, 3.0),
             prev: Vec::new(),
-            before: 0.0,
             last: 0.0,
+            armed: true,
             avg: 0.0,
             peak: 0.05,
             since: MIN_GAP,
@@ -316,8 +323,8 @@ impl Hits {
         }
     }
 
-    /// Takes the next frame's bands. While music plays, a hit that peaked
-    /// in the frame before gives its strength, 0 to 1.
+    /// Takes the next frame's bands. While music plays, a hit gives its
+    /// strength, 0 to 1.
     fn feed(&mut self, bands: &[f32]) -> Option<f32> {
         self.since = self.since.saturating_add(1);
         if bands.iter().any(|&b| b > QUIET) {
@@ -329,28 +336,31 @@ impl Hits {
                 self.sound = 0;
             }
         }
-        let flux = if self.prev.len() == bands.len() && !bands.is_empty() {
-            bands.iter().zip(&self.prev).map(|(b, p)| (b - p).max(0.0)).sum::<f32>() / bands.len() as f32
+        let flux = if self.prev.len() == bands.len() {
+            let total: f32 = WEIGHTS.iter().take(bands.len()).sum();
+            let rise: f32 = bands.iter().zip(&self.prev).zip(WEIGHTS).map(|((b, p), w)| (b - p).max(0.0) * w).sum();
+            rise / total.max(1e-6)
         } else {
             0.0
         };
         self.prev.clear();
         self.prev.extend_from_slice(bands);
 
-        // The last frame was a peak: it rose into it and falls after.
-        let top = self.last;
-        let bar = self.avg * (1.0 + 0.5 * self.threshold) + 0.02 * self.threshold;
-        let hit = top > self.before && top >= flux && top > bar && self.since >= MIN_GAP;
+        if flux < self.last {
+            self.armed = true;
+        }
+        let bar = self.avg * (1.0 + self.threshold) + 0.02 * self.threshold;
+        let hit = self.armed && flux > bar && self.since >= MIN_GAP;
         let strength = hit.then(|| {
+            self.armed = false;
             self.since = 0;
-            let s = ((top - bar) / (self.peak - bar).max(1e-6)).clamp(0.0, 1.0);
-            self.peak = self.peak.max(top);
+            let s = ((flux - bar) / (self.peak - bar).max(1e-6)).clamp(0.0, 1.0);
+            self.peak = self.peak.max(flux);
             s
         });
         self.peak = (self.peak * (-1.0 / PEAK_MEMORY).exp()).max(0.05);
         // About half a second of memory.
         self.avg += (flux - self.avg) * (1.0 / (RATE * 0.5));
-        self.before = self.last;
         self.last = flux;
         strength.filter(|_| self.sound >= MUSIC_AFTER)
     }
@@ -382,12 +392,17 @@ mod tests {
 
     #[test]
     fn one_hit_per_drum_once_music_plays() {
-        // 120 bpm for 10 s, a kick and then a hi-hat: the first second
-        // only counts as music.
-        for at in [0..2, 6..8] {
+        // 120 bpm for 10 s, a kick and then a snare: the first second only
+        // counts as music.
+        for at in [0..2, 2..5] {
             let h = hits(&drums(600, 30, at, |_| 1.0));
             assert!((17..=19).contains(&h.len()), "{h:?}");
         }
+    }
+
+    #[test]
+    fn hi_hats_alone_give_no_hits() {
+        assert!(hits(&drums(600, 15, 7..8, |_| 1.0)).is_empty());
     }
 
     #[test]
@@ -397,7 +412,7 @@ mod tests {
         let loud = |k: usize| if k % 3 == 1 { 0.4 } else { 1.0 };
         let h = hits(&drums(600, 13, 0..BANDS, loud));
         assert!(h.len() >= 38, "{} hits", h.len());
-        let (strong, weak): (Vec<_>, Vec<_>) = h.iter().skip(5).partition(|(i, _)| loud((i - 1) / 13) > 0.5);
+        let (strong, weak): (Vec<_>, Vec<_>) = h.iter().skip(5).partition(|(i, _)| loud(i / 13) > 0.5);
         let mean = |v: &[&(usize, f32)]| v.iter().map(|(_, s)| s).sum::<f32>() / v.len() as f32;
         assert!(mean(&strong) > mean(&weak) + 0.3, "strong {} weak {}", mean(&strong), mean(&weak));
     }
