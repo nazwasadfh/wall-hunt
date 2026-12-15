@@ -9,7 +9,7 @@
 //! wallpaper on empty desktop. Elsewhere, pointer events on the surface are
 //! used for both. Also on Hyprland, eyes turn to a focused terminal while
 //! the mouse is still (see `gaze.rs`). While music plays, an eye that
-//! looks around does so on the beat (see `beat.rs`).
+//! looks around moves on its hits (see `beat.rs`).
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -83,7 +83,7 @@ struct Out {
     next_due: Instant,
     pointer: Option<(f64, f64)>,
     click: bool,
-    /// Hits of the rhythm this output has seen, from `beat::Listener::beats`.
+    /// Hits of the music this output has seen, from `beat::Listener::beats`.
     beats: u64,
     insts: Vec<Inst>,
 }
@@ -363,7 +363,7 @@ impl Daemon {
         let global = self.cursor();
         let focus = self.terminal.as_ref().map(|t| t.focus()).unwrap_or_default();
         let still = self.moved_at.elapsed().as_secs_f32();
-        let beats = self.beat.beats();
+        let (beats, strength) = self.beat.beats();
         let period = Duration::from_secs_f64(1.0 / self.fps() as f64);
         let out = &mut self.outs[i];
         let Some(config) = out.config.as_ref() else { return };
@@ -393,7 +393,7 @@ impl Daemon {
             // The terminal may be on another monitor: the eye looks that way.
             gaze: focus.spot.map(|s| Gaze { at: to_canvas(s.at.0 - lx, s.at.1 - ly), look: still >= s.idle, dilate: s.dilate, away: s.away, crack: s.crack }),
             scared: focus.scared.is_some_and(|idle| still >= idle),
-            beat: std::mem::replace(&mut out.beats, beats) != beats,
+            beat: if std::mem::replace(&mut out.beats, beats) != beats { strength.max(0.01) } else { 0.0 },
         };
         let aspect = w as f32 / h as f32;
         out.world.update(dt, input, aspect);

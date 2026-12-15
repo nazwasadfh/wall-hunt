@@ -19,9 +19,10 @@ pub struct Input {
     /// No window has focus and the mouse has been still a while: eyes dart
     /// around as if searching for something in fear.
     pub scared: bool,
-    /// A hit of the rhythm while music plays (see `beat.rs`): an idle or frightened
-    /// eye looks to a new spot.
-    pub beat: bool,
+    /// A hit while music plays (see `beat.rs`), by strength from 0.01 to 1;
+    /// 0 for none. An idle or frightened eye moves, as far as the hit is
+    /// strong.
+    pub beat: f32,
 }
 
 /// Where eyes look instead of the cursor.
@@ -329,12 +330,12 @@ struct EyeRt {
     /// Idle glance: where the eye looks now, and when it moves on.
     glance: Vec2,
     next_glance: f32,
-    /// The glance followed a hit of the rhythm.
+    /// The glance followed a hit in the music.
     on_beat: bool,
 }
 
 const BLINK_TIME: f32 = 0.22;
-/// After a hit of the rhythm, how long an idle or frightened eye waits for the next
+/// After a hit in the music, how long an idle or frightened eye waits for the next
 /// one before it looks around at random again.
 const BEAT_HOLD: f32 = 4.0;
 /// Widest pupil, while a password cracker runs: it fills the whole iris
@@ -385,11 +386,10 @@ impl EyeRt {
         } else if w.scared {
             // Nothing has focus: dart from one spot to the next, mostly
             // near the edge of what the eye can see, now and then a quick
-            // look back close to the last one. While music plays, from
-            // side to side on its beat; the random timer waits until the
-            // beat stops.
-            if w.beat {
-                self.dart = self.beat_spot(self.dart, 0.65);
+            // look back close to the last one. While music plays, on its
+            // hits; the random timer waits until they stop.
+            if w.beat > 0.0 {
+                self.dart = self.beat_spot(self.dart, w.beat, 0.65);
                 self.next_dart = w.t + BEAT_HOLD;
             } else if w.t >= self.next_dart {
                 let a = self.rng.range(0.0, TAU);
@@ -408,11 +408,10 @@ impl EyeRt {
         } else {
             // Idle: quick glances at random spots, held for a random
             // while; now and then back to the middle. While music plays,
-            // from side to side on its beat instead; the random timer
-            // waits until the beat stops.
+            // on its hits instead; the random timer waits until they stop.
             idle = true;
-            if w.beat {
-                self.glance = self.beat_spot(self.glance, 0.45);
+            if w.beat > 0.0 {
+                self.glance = self.beat_spot(self.glance, w.beat, 0.45);
                 self.next_glance = w.t + BEAT_HOLD;
                 self.on_beat = true;
             } else if w.t >= self.next_glance {
@@ -462,12 +461,19 @@ impl EyeRt {
         }
     }
 
-    /// Where to look on the next beat: the other side from `from`, at
-    /// least `reach` of the way out, at a random height, so the eye sways
-    /// with the music instead of jumping about.
-    fn beat_spot(&mut self, from: Vec2, reach: f32) -> Vec2 {
-        let side = if from.x > 0.0 { -1.0 } else { 1.0 };
-        vec2(side * self.rng.range(reach, reach + 0.35), self.rng.sym(0.45)).clamp_length_max(1.0)
+    /// Where to look after a hit of strength `s` (0 to 1) in the music:
+    /// a strong one throws the eye to the other side from `from`, `reach`
+    /// of the way out or, the stronger, up to 0.35 further; a soft one
+    /// nudges it a little, and a little back towards the middle.
+    fn beat_spot(&mut self, from: Vec2, s: f32, reach: f32) -> Vec2 {
+        let to = if s >= 0.5 {
+            let side = if from.x > 0.0 { -1.0 } else { 1.0 };
+            let far = (reach + 0.7 * (s - 0.5)) * self.rng.range(0.9, 1.1);
+            vec2(side * far, self.rng.sym(0.2 + 0.3 * s))
+        } else {
+            from * 0.85 + dir(self.rng.range(0.0, TAU)) * (0.1 + 0.4 * s)
+        };
+        to.clamp_length_max(1.0)
     }
 
     /// Iris centre in eye units.
@@ -1268,8 +1274,8 @@ struct Ctx<'a> {
     crack: bool,
     /// Nothing has focus and the mouse is still: frightened search.
     scared: bool,
-    /// A hit of the rhythm in the music.
-    beat: bool,
+    /// A hit in the music, by strength; 0 for none.
+    beat: f32,
     click: bool,
     click_pos: Vec2,
     eye_tracking: bool,
