@@ -250,9 +250,17 @@ fn cava_config(cfg: &Config) -> String {
     s
 }
 
-/// Levels of one cava frame's bands, 0 to 1.
+/// Levels of one cava frame's bands, 0 to 1, compressed the way the ear
+/// hears loudness: a soft band rising counts nearly as much as a loud one.
+/// Against real songs this catches more of the hits a listener feels than
+/// cava's linear levels, and rates their strength closer to it.
 fn parse_bands(line: &str) -> Vec<f32> {
-    line.split(';').filter_map(|v| v.trim().parse::<f32>().ok()).map(|v| v / 1000.0).collect()
+    const K: f32 = 30.0;
+    let norm = 1.0 / (1.0 + K).ln();
+    line.split(';')
+        .filter_map(|v| v.trim().parse::<f32>().ok())
+        .map(|v| (1.0 + K * (v / 1000.0).clamp(0.0, 1.0)).ln() * norm)
+        .collect()
 }
 
 /// Hits closer together than this are one hit (0.1 s).
@@ -275,8 +283,8 @@ const QUIET: f32 = 0.02;
 /// over the last half second, so drums, claps and plucked or struck notes
 /// count, and held notes or a steady bass line do not. Hits come as
 /// unevenly as they do in the music: no tempo is imposed. Its strength is
-/// its flux against the strongest hit of the last few seconds, spread so
-/// the weak half of the hits gets the low half of the range.
+/// how far its flux rose above that bar, against how far the strongest hit
+/// of the last few seconds did.
 struct Hits {
     threshold: f32,
     prev: Vec<f32>,
@@ -335,9 +343,9 @@ impl Hits {
         let hit = top > self.before && top >= flux && top > bar && self.since >= MIN_GAP;
         let strength = hit.then(|| {
             self.since = 0;
-            let s = (top / self.peak).min(1.0);
+            let s = ((top - bar) / (self.peak - bar).max(1e-6)).clamp(0.0, 1.0);
             self.peak = self.peak.max(top);
-            ((s - 0.4) / 0.6).clamp(0.0, 1.0)
+            s
         });
         self.peak = (self.peak * (-1.0 / PEAK_MEMORY).exp()).max(0.05);
         // About half a second of memory.
@@ -410,7 +418,12 @@ mod tests {
 
     #[test]
     fn parses_cava_lines() {
-        assert_eq!(parse_bands("0;250;1000;"), vec![0.0, 0.25, 1.0]);
+        let b = parse_bands("0;250;1000;");
+        assert_eq!(b.len(), 3);
+        assert_eq!(b[0], 0.0);
+        assert!((b[2] - 1.0).abs() < 1e-6);
+        // Compressed: a quarter of the level is well over a quarter loud.
+        assert!(b[1] > 0.5 && b[1] < 0.7, "{b:?}");
         assert!(parse_bands("").is_empty());
     }
 }

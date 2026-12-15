@@ -433,8 +433,10 @@ plays, the eye jumps on the beat instead, see [Music beat](#music-beat).
 
 While music plays, an eye that looks around moves on every hit of the
 music instead of looking around at random: a strong hit throws it to the
-other side (the stronger, the further), a soft one just nudges it. The hits
-come as unevenly as they do in the song; no tempo is imposed. This applies
+other side (the stronger, the further and the faster), a soft one just
+nudges it. After each hit it settles back a little as the sound fades, and
+its pupil kicks wider for a moment, by the hit's strength. The hits come as
+unevenly as they do in the song; no tempo is imposed. This applies
 to the [frightened search](#frightened-search) and to the quick idle
 glances when the eye has nothing to watch (the cursor is on another
 monitor, or the scene turns `eye_tracking` off). It never takes the eye off
@@ -447,11 +449,16 @@ wall-hunt runs it with a config of its own, written to
 8 bands and prints them as text 60 times a second; your own cava config is
 not touched.
 
-A hit is a peak of the spectral flux (how much all the bands rose since the
-last frame) well above its average over the last half second, at most 10
-a second. Drums, claps and plucked or struck notes give hits; held notes
-and a steady bass line do not. A hit's strength is its flux against the
-strongest hit of the last few seconds. Sound must go on for a second
+The bands are compressed the way the ear hears loudness (logarithmically),
+so a quiet band rising counts too. A hit is a peak of the spectral flux
+(how much all the bands rose since the last frame) well above its average
+over the last half second, at most 10 a second. Drums, claps and plucked
+or struck notes give hits; held notes and a steady bass line do not. A
+hit's strength is how far it rose above that average, against the
+strongest hit of the last few seconds. On three songs (folk, hardstyle,
+folk dance) about 95% of the hits fall on onsets found in the audio
+itself, and 70 to 90% of the clearly heard accents (6 dB or more) give a
+hit. Sound must go on for a second
 before it counts as music, so a notification does not move the eye. cava
 itself adds about 25 ms.
 
