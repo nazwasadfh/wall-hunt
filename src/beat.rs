@@ -1,12 +1,14 @@
 //! Music beat: while music plays, an eye that looks around (idle, or in its
-//! frightened search) moves to a new spot on each bass hit instead of at
-//! random times.
+//! frightened search) moves to a new spot on each hit of the rhythm (kick,
+//! snare, clap, hi-hat) instead of at random times.
 //!
 //! A background thread runs cava (https://github.com/karlstav/cava) with a
-//! config of its own that keeps only the bass, from 40 to 150 Hz, and prints
-//! its level as text 60 times a second. A hit is a jump of that level well
-//! above its recent average. Sound has to go on for a second before it counts
-//! as music, so a notification does not move the eye.
+//! config of its own: 8 bands from 50 Hz to 10 kHz, printed as text 60 times
+//! a second. A hit is an onset: the sum of how much every band rose since
+//! the last frame (spectral flux) peaks well above its recent average. So a
+//! snare or a hi-hat counts as much as a kick, and a held note or a steady
+//! bass line does not. Sound has to go on for a second before it counts as
+//! music, so a notification does not move the eye.
 //!
 //! cava runs only while the wallpaper draws: it is stopped when the
 //! wallpaper is paused or hidden, and started again when it draws again.
@@ -38,10 +40,10 @@ pub struct Config {
     /// cava's `[input] source`; empty leaves cava's default (what plays on
     /// the default output).
     pub source: String,
-    /// The bass band, in Hz.
+    /// The band cava listens to, in Hz.
     pub low: u32,
     pub high: u32,
-    /// How much louder than its recent average the bass must get to count
+    /// How much stronger than its recent average an onset must be to count
     /// as a hit: 1 = default, higher takes only the strongest hits.
     pub threshold: f32,
 }
@@ -53,8 +55,8 @@ impl Default for Config {
             cava: "cava".into(),
             method: String::new(),
             source: String::new(),
-            low: 40,
-            high: 150,
+            low: 50,
+            high: 10000,
             threshold: 1.0,
         }
     }
@@ -70,7 +72,7 @@ struct File {
 
 #[derive(Default)]
 struct Shared {
-    /// Bass hits since the start, counted only while music plays.
+    /// Hits since the start, counted only while music plays.
     beats: u64,
     /// Last time the render loop asked: cava stops when nobody draws.
     asked: Option<Instant>,
@@ -91,7 +93,7 @@ impl Listener {
         Listener { shared }
     }
 
-    /// Bass hits so far. A change since the last call is a new hit.
+    /// Hits so far. A change since the last call is a new hit.
     pub fn beats(&self) -> u64 {
         let mut s = self.shared.lock().unwrap();
         s.asked = Some(Instant::now());
@@ -181,7 +183,7 @@ fn run_cava(
     let mut checked = Instant::now();
     for line in BufReader::new(out).lines() {
         let Ok(line) = line else { break };
-        if det.feed(parse_level(&line)) {
+        if det.feed(&parse_bands(&line)) {
             shared.lock().unwrap().beats += 1;
         }
         if checked.elapsed() >= Duration::from_millis(500) {
@@ -207,14 +209,16 @@ fn cava_config_path() -> PathBuf {
 
 /// Frames per second asked of cava; the detector's time constants use it.
 const RATE: f32 = 60.0;
+/// Bands asked of cava.
+const BANDS: usize = 8;
 
 fn cava_config(cfg: &Config) -> String {
     let low = cfg.low.clamp(20, 1000);
-    let high = cfg.high.clamp(low + 10, 2000);
+    let high = cfg.high.clamp(low + 100, 20000);
     let mut s = format!(
         "[general]\n\
          framerate = {RATE}\n\
-         bars = 4\n\
+         bars = {BANDS}\n\
          autosens = 1\n\
          lower_cutoff_freq = {low}\n\
          higher_cutoff_freq = {high}\n\
@@ -241,17 +245,20 @@ fn cava_config(cfg: &Config) -> String {
     s
 }
 
-/// Bass level of one cava frame, 0 to 1: the loudest of its bars.
-fn parse_level(line: &str) -> f32 {
-    line.split(';').filter_map(|v| v.trim().parse::<f32>().ok()).fold(0.0, f32::max) / 1000.0
+/// Levels of one cava frame's bands, 0 to 1.
+fn parse_bands(line: &str) -> Vec<f32> {
+    line.split(';').filter_map(|v| v.trim().parse::<f32>().ok()).map(|v| v / 1000.0).collect()
 }
 
-/// Finds bass hits in a stream of levels, one per frame at `RATE`.
+/// Finds the hits of the rhythm in cava's frames, one frame at `RATE`.
 struct Detector {
     threshold: f32,
-    /// Recent average level.
+    /// The previous frame's bands.
+    prev: Vec<f32>,
+    /// Onset strength of the previous frame, and its recent average.
+    last: f32,
     avg: f32,
-    /// The level has fallen back below the average since the last hit.
+    /// The onset strength has peaked since the last hit.
     armed: bool,
     /// Frames since the last hit.
     since: u32,
@@ -260,24 +267,33 @@ struct Detector {
     quiet: u32,
 }
 
-/// Hits closer together than this are one hit (0.25 s: up to 240 bpm).
-const MIN_GAP: u32 = (RATE * 0.25) as u32;
+/// Hits closer together than this are one hit (0.2 s).
+const MIN_GAP: u32 = (RATE * 0.2) as u32;
 /// Sound must go on this long to count as music (1 s).
 const MUSIC_AFTER: u32 = RATE as u32;
 /// A pause this long ends the music (1.5 s).
 const MUSIC_GAP: u32 = (RATE * 1.5) as u32;
-/// Below this level it is silence.
+/// Below this level, in every band, it is silence.
 const QUIET: f32 = 0.02;
 
 impl Detector {
     fn new(threshold: f32) -> Self {
-        Detector { threshold: threshold.clamp(0.3, 3.0), avg: 0.0, armed: false, since: 0, sound: 0, quiet: 0 }
+        Detector {
+            threshold: threshold.clamp(0.3, 3.0),
+            prev: Vec::new(),
+            last: 0.0,
+            avg: 0.0,
+            armed: false,
+            since: MIN_GAP,
+            sound: 0,
+            quiet: 0,
+        }
     }
 
-    /// Takes the next frame's level; true on a hit while music plays.
-    fn feed(&mut self, level: f32) -> bool {
+    /// Takes the next frame's bands; true on a hit while music plays.
+    fn feed(&mut self, bands: &[f32]) -> bool {
         self.since = self.since.saturating_add(1);
-        if level > QUIET {
+        if bands.iter().any(|&b| b > QUIET) {
             self.sound = self.sound.saturating_add(1);
             self.quiet = 0;
         } else {
@@ -286,13 +302,22 @@ impl Detector {
                 self.sound = 0;
             }
         }
+        // Onset strength: how much the bands rose, on average.
+        let flux = if self.prev.len() == bands.len() && !bands.is_empty() {
+            bands.iter().zip(&self.prev).map(|(b, p)| (b - p).max(0.0)).sum::<f32>() / bands.len() as f32
+        } else {
+            0.0
+        };
+        self.prev.clear();
+        self.prev.extend_from_slice(bands);
         // About half a second of memory.
-        self.avg += (level - self.avg) * (1.0 / (RATE * 0.5));
-        if level < self.avg {
+        self.avg += (flux - self.avg) * (1.0 / (RATE * 0.5));
+        if flux < self.last {
             self.armed = true;
         }
-        let bar = self.avg * (1.0 + 0.25 * self.threshold) + 0.1 * self.threshold;
-        let hit = self.armed && level > bar && self.since >= MIN_GAP;
+        self.last = flux;
+        let bar = self.avg * (1.0 + self.threshold) + 0.04 * self.threshold;
+        let hit = self.armed && flux > bar && self.since >= MIN_GAP;
         if hit {
             self.armed = false;
             self.since = 0;
@@ -305,40 +330,49 @@ impl Detector {
 mod tests {
     use super::*;
 
-    /// A kick every `period` frames: jumps to 1, then decays.
-    fn kicks(frames: usize, period: usize) -> Vec<f32> {
-        (0..frames).map(|i| 0.05 + 0.95 * (-((i % period) as f32) / 6.0).exp()).collect()
+    /// A drum every `period` frames in the bands `at`: jumps to 1, then
+    /// decays, over a steady 0.3 in every band.
+    fn drums(frames: usize, period: usize, at: std::ops::Range<usize>) -> Vec<Vec<f32>> {
+        (0..frames)
+            .map(|i| {
+                let d = (-((i % period) as f32) / 6.0).exp();
+                (0..BANDS).map(|b| if at.contains(&b) { 0.3 + 0.7 * d } else { 0.3 }).collect()
+            })
+            .collect()
     }
 
-    fn hits(levels: &[f32]) -> usize {
+    fn hits(frames: &[Vec<f32>]) -> usize {
         let mut d = Detector::new(1.0);
-        levels.iter().filter(|&&l| d.feed(l)).count()
+        frames.iter().filter(|f| d.feed(f)).count()
     }
 
     #[test]
-    fn one_hit_per_kick_once_music_plays() {
-        // 120 bpm for 10 s: the first second only counts as music.
-        let n = hits(&kicks(600, 30));
-        assert!((17..=19).contains(&n), "{n} hits");
+    fn one_hit_per_drum_once_music_plays() {
+        // 120 bpm for 10 s, a kick and then a hi-hat: the first second
+        // only counts as music.
+        for at in [0..2, 6..8] {
+            let n = hits(&drums(600, 30, at));
+            assert!((17..=19).contains(&n), "{n} hits");
+        }
     }
 
     #[test]
-    fn steady_bass_and_silence_give_no_hits() {
-        assert_eq!(hits(&vec![0.6; 600]), 0);
-        assert_eq!(hits(&vec![0.0; 600]), 0);
+    fn held_notes_and_silence_give_no_hits() {
+        assert_eq!(hits(&vec![vec![0.6; BANDS]; 600]), 0);
+        assert_eq!(hits(&vec![vec![0.0; BANDS]; 600]), 0);
     }
 
     #[test]
     fn a_short_sound_is_not_music() {
-        let mut levels = vec![0.0; 120];
-        levels.extend(kicks(40, 20));
-        levels.extend(vec![0.0; 120]);
-        assert_eq!(hits(&levels), 0);
+        let mut frames = vec![vec![0.0; BANDS]; 120];
+        frames.extend(drums(40, 20, 0..BANDS));
+        frames.extend(vec![vec![0.0; BANDS]; 120]);
+        assert_eq!(hits(&frames), 0);
     }
 
     #[test]
     fn parses_cava_lines() {
-        assert_eq!(parse_level("0;250;1000;3;"), 1.0);
-        assert_eq!(parse_level(""), 0.0);
+        assert_eq!(parse_bands("0;250;1000;"), vec![0.0, 0.25, 1.0]);
+        assert!(parse_bands("").is_empty());
     }
 }

@@ -58,8 +58,9 @@ idle = 3.0
 
 # Music beat: while music plays, an eye that looks around (the frightened
 # search above, or idle glances when the cursor is on another monitor) moves
-# on each bass hit instead of at random times. Needs cava; wall-hunt runs it
-# with its own config and leaves yours alone.
+# on each hit of the rhythm (kick, snare, hi-hat) instead of at random
+# times. Needs cava; wall-hunt runs it with its own config and leaves yours
+# alone.
 [music]
 # false turns it off and does not run cava.
 enabled = true
@@ -72,9 +73,9 @@ cava = "cava"
 method = ""
 source = ""
 
-# The bass band, in Hz.
-low = 40
-high = 150
+# The band cava listens to, in Hz. 40 and 150 follow only the bass.
+low = 50
+high = 10000
 
 # How strong a hit must be: 1 = default, higher takes only the strongest
 # hits, lower catches softer ones.

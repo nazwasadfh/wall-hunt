@@ -159,7 +159,7 @@ How it behaves:
   is still, see [Terminal gaze](#terminal-gaze).
 - Nothing focused: on Hyprland, when no window has focus and the mouse is
   still, the eye darts around in fear, see [Frightened search](#frightened-search).
-- Music: while music plays, the eye looks around on its bass hits instead of
+- Music: while music plays, the eye looks around on the beat instead of
   at random, see [Music beat](#music-beat). Needs cava.
 - Clicks reach the wallpaper only on bare desktop.
 - Frames are driven by the compositor's frame callbacks. A monitor whose
@@ -215,12 +215,12 @@ enabled = true            # dart around in fear while no window has focus
 idle = 3.0                # seconds the mouse must be still first
 
 [music]
-enabled = true            # look around on the bass hits while music plays (needs cava)
+enabled = true            # look around on the beat while music plays (needs cava)
 cava = "cava"             # the cava program
 method = ""               # cava's input method; "" = cava's default
 source = ""               # cava's input source; "" = what plays on the default output
-low = 40                  # bass band, Hz
-high = 150
+low = 50                  # band cava listens to, Hz
+high = 10000
 threshold = 1.0           # how strong a hit must be; higher = only the strongest
 ```
 
@@ -427,12 +427,13 @@ Settings, in section `[scared]` of `~/.config/wall-hunt/config.toml`:
 | `idle` | `3.0` | seconds the mouse must stay still before the search starts; `0` starts it as soon as nothing has focus |
 
 The search works even with `[terminal] enabled = false`. While music
-plays, the eye jumps on the bass instead, see [Music beat](#music-beat).
+plays, the eye jumps on the beat instead, see [Music beat](#music-beat).
 
 ## Music beat
 
 While music plays, an eye that looks around moves to a new spot on each
-bass hit (a kick drum, for example) instead of at random times. This
+hit of the rhythm (a kick, snare, clap or hi-hat) instead of at random
+times. This
 applies to the [frightened search](#frightened-search) and to the quick
 idle glances when the eye has nothing to watch (the cursor is on another
 monitor, or the scene turns `eye_tracking` off). It never takes the eye
@@ -441,12 +442,14 @@ the eye looks around at random again.
 
 It needs [cava](https://github.com/karlstav/cava) (`pacman -S cava`).
 wall-hunt runs it with a config of its own, written to
-`$XDG_RUNTIME_DIR/wall-hunt-cava.conf`, which keeps only the bass (40 to
-150 Hz) and prints its level as text 60 times a second; your own cava
-config is not touched. A hit is a jump of that level well above its average
-over the last half second, at most 4 a second. A steady bass line does not
-count, and sound must go on for a second before it counts as music, so a
-notification does not move the eye.
+`$XDG_RUNTIME_DIR/wall-hunt-cava.conf`, which splits 50 Hz to 10 kHz into
+8 bands and prints them as text 60 times a second; your own cava config is
+not touched. A hit is an onset: how much all the bands rose since the last
+frame (the spectral flux) peaks well above its average over the last half
+second, at most 5 hits a second. So the eye moves with the drums and the
+plucked or struck notes, also where a track has no kick, while held notes
+and a steady bass line do not move it. Sound must go on for a second
+before it counts as music, so a notification does not move the eye.
 
 cava runs only while the wallpaper draws: it stops about 3 seconds after
 the wallpaper is paused or covered, and starts again when it draws. It
@@ -461,7 +464,7 @@ Settings, in section `[music]` of `~/.config/wall-hunt/config.toml`:
 | `cava` | `"cava"` | the cava program, a name in `PATH` or a path |
 | `method` | `""` | cava's input method (`pipewire`, `pulse`, ...); empty leaves cava's default |
 | `source` | `""` | cava's input source; empty is what plays on the default output |
-| `low`, `high` | `40`, `150` | the bass band, in Hz |
+| `low`, `high` | `50`, `10000` | the band cava listens to, in Hz; `40`, `150` follows only the bass |
 | `threshold` | `1.0` | how strong a hit must be; higher takes only the strongest hits, lower catches softer ones |
 
 ## Pause over IPC
@@ -718,7 +721,7 @@ pointing down. Wider screens show more of the canvas at the sides.
 | `src/theme.rs` | accent colours: fixed, or read from Illogical Impulse, with fading |
 | `src/daemon.rs` | the layer-shell wallpaper daemon: one surface per monitor, frame callbacks, Hyprland cursor, mpv-style IPC, pid file |
 | `src/gaze.rs` | terminal gaze: finds the focused terminal and the end of its text (Hyprland and kitty), reads `config.toml` |
-| `src/beat.rs` | music beat: runs cava on the bass and finds its hits |
+| `src/beat.rs` | music beat: runs cava and finds the onsets of the rhythm |
 | `src/preview.rs` | the winit preview window |
 | `integrations/illogical-impulse/` | the quickshell patch and its install script |
 

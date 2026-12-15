@@ -9,7 +9,7 @@
 //! wallpaper on empty desktop. Elsewhere, pointer events on the surface are
 //! used for both. Also on Hyprland, eyes turn to a focused terminal while
 //! the mouse is still (see `gaze.rs`). While music plays, an eye that
-//! looks around does so on its bass hits (see `beat.rs`).
+//! looks around does so on the beat (see `beat.rs`).
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -83,7 +83,7 @@ struct Out {
     next_due: Instant,
     pointer: Option<(f64, f64)>,
     click: bool,
-    /// Bass hits this output has seen, from `beat::Listener::beats`.
+    /// Hits of the rhythm this output has seen, from `beat::Listener::beats`.
     beats: u64,
     insts: Vec<Inst>,
 }
