@@ -49,6 +49,9 @@ use crate::sim::{Gaze, Input, World};
 
 const BTN_LEFT: u32 = 0x110;
 
+/// After a hit in the music, how long frames come at the full refresh rate.
+const HIT_BOOST: Duration = Duration::from_millis(100);
+
 pub struct Options {
     pub scene: PathBuf,
     pub layer: Layer,
@@ -85,6 +88,9 @@ struct Out {
     click: bool,
     /// Hits of the music this output has seen, from `beat::Listener::beats`.
     beats: u64,
+    /// Draw at every refresh, past the frame cap, until then: right after
+    /// a hit.
+    boost_until: Instant,
     insts: Vec<Inst>,
 }
 
@@ -274,6 +280,7 @@ impl Daemon {
             pointer: None,
             click: false,
             beats: 0,
+            boost_until: Instant::now(),
             insts: Vec::new(),
         });
     }
@@ -371,7 +378,10 @@ impl Daemon {
         let now = Instant::now();
         let dt = now.duration_since(out.last).as_secs_f32();
         out.last = now;
-        out.next_due = (out.next_due + period).max(now + period / 2);
+        // Frames drawn early, right after a hit, leave the schedule alone.
+        if now + Duration::from_millis(2) >= out.next_due {
+            out.next_due = (out.next_due + period).max(now + period / 2);
+        }
 
         // Cursor in this output's canvas coordinates.
         let (lx, ly, lw, lh) = out.rect;
@@ -628,7 +638,15 @@ impl CompositorHandler for Daemon {
             self.outs[i].layer.commit();
             return;
         }
-        if Instant::now() + Duration::from_millis(2) >= self.outs[i].next_due {
+        // A new hit in the music is drawn at the next refresh, not at the
+        // next frame under the cap, and the move after it at the full
+        // refresh rate for a moment: the eye moves on the beat, not up to a
+        // frame later.
+        let now = Instant::now();
+        if self.beat.count() != self.outs[i].beats {
+            self.outs[i].boost_until = now + HIT_BOOST;
+        }
+        if now + Duration::from_millis(2) >= self.outs[i].next_due || now < self.outs[i].boost_until {
             self.draw(qh, i);
         } else {
             // Not due yet under the frame cap: wait for the next vblank.

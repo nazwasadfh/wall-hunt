@@ -52,7 +52,9 @@ pub struct Config {
     /// Scales the fixed bar an onset must cross to count as a hit: 1 =
     /// default, higher takes only the strongest hits.
     pub threshold: f32,
-    /// Hits closer together than this many seconds are one hit.
+    /// Hits closer together than this many seconds are one hit. The default
+    /// is the shortest that never splits one sound into two hits: at 1-2
+    /// frames, a third more hits came on a pop song, many of them doubles.
     pub min_gap: f32,
     /// Move on the hits in the frightened search, and in idle glances.
     pub scared: bool,
@@ -101,7 +103,7 @@ impl Default for Config {
             high: 10000,
             follow: Follow::Accents,
             threshold: 1.0,
-            min_gap: 0.15,
+            min_gap: 0.05,
             scared: fx.scared,
             idle: fx.idle,
             reach: fx.reach,
@@ -145,6 +147,11 @@ impl Listener {
             .spawn(move || listen_loop(&s, &paused))
             .expect("spawning the music beat thread");
         Listener { shared }
+    }
+
+    /// Hits so far, without counting as a frame drawn.
+    pub fn count(&self) -> u64 {
+        self.shared.lock().unwrap().beats
     }
 
     /// Hits so far, the strength of the last one (0 to 1), and how the eye

@@ -87,8 +87,10 @@ follow = "accents"
 # music).
 threshold = 1.0
 
-# Hits closer together than this many seconds count as one.
-min_gap = 0.15
+# Hits closer together than this many seconds count as one. 0.05 is the
+# shortest that never splits one sound into two hits; raise it for calmer
+# movement.
+min_gap = 0.05
 
 # Where the eye moves on the hits: in the frightened search, and in idle
 # glances.

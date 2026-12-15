@@ -223,7 +223,7 @@ low = 50                  # band cava listens to, Hz
 high = 10000
 follow = "accents"        # "accents" (kick, snare) or "all" (also hi-hats, small notes)
 threshold = 1.0           # how strong a hit must be; higher = only the strongest
-min_gap = 0.15            # seconds between hits, at least
+min_gap = 0.05            # seconds between hits, at least
 scared = true             # move on the hits in the frightened search
 idle = true               # and in idle glances
 reach = 0.6               # how far out the weakest hit throws the eye, 0..1
@@ -494,7 +494,7 @@ Settings, in section `[music]` of `~/.config/wall-hunt/config.toml`:
 | `low`, `high` | `50`, `10000` | the band cava listens to, in Hz; `40`, `150` follows only the bass |
 | `follow` | `"accents"` | which sounds move the eye: `"accents"` (kick, snare, other strong hits) or `"all"` (also hi-hats, cymbals and small notes) |
 | `threshold` | `1.0` | scales the fixed bar a hit must cross; higher takes only the strongest hits, lower catches softer ones (try `0.7` for quiet acoustic music) |
-| `min_gap` | `0.15` | hits closer together than this many seconds count as one; raise it for calmer movement |
+| `min_gap` | `0.05` | hits closer together than this many seconds count as one; `0.05` (3 frames) is the shortest that never splits one sound into two hits; raise it for calmer movement |
 | `scared` | `true` | move on the hits during the frightened search; `false` keeps it darting at random |
 | `idle` | `true` | move on the hits during idle glances; `false` keeps them random |
 | `reach` | `0.6` | how far out the weakest hit throws the eye, 0 to 1; the strongest throw it all the way, and the frightened search goes 0.1 further |
