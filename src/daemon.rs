@@ -8,7 +8,8 @@
 //! reacts to the cursor even while it is over windows. Clicks only reach the
 //! wallpaper on empty desktop. Elsewhere, pointer events on the surface are
 //! used for both. Also on Hyprland, eyes turn to a focused terminal while
-//! the mouse is still (see `gaze.rs`).
+//! the mouse is still (see `gaze.rs`). While music plays, an eye that
+//! looks around does so on its bass hits (see `beat.rs`).
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -82,6 +83,8 @@ struct Out {
     next_due: Instant,
     pointer: Option<(f64, f64)>,
     click: bool,
+    /// Bass hits this output has seen, from `beat::Listener::beats`.
+    beats: u64,
     insts: Vec<Inst>,
 }
 
@@ -107,6 +110,7 @@ struct Daemon {
     /// When the cursor last moved.
     moved_at: Instant,
     terminal: Option<crate::gaze::Watcher>,
+    beat: crate::beat::Listener,
     paused: Arc<AtomicBool>,
 }
 
@@ -147,6 +151,7 @@ pub fn run(opts: Options) -> Result<()> {
         scene,
         last_check: Instant::now(),
         terminal: hypr_socket.clone().map(|s| crate::gaze::Watcher::start(s, paused.clone())),
+        beat: crate::beat::Listener::start(paused.clone()),
         hypr_socket,
         cursor: None,
         cursor_at: Instant::now() - Duration::from_secs(1),
@@ -268,6 +273,7 @@ impl Daemon {
             next_due: Instant::now(),
             pointer: None,
             click: false,
+            beats: 0,
             insts: Vec::new(),
         });
     }
@@ -357,6 +363,7 @@ impl Daemon {
         let global = self.cursor();
         let focus = self.terminal.as_ref().map(|t| t.focus()).unwrap_or_default();
         let still = self.moved_at.elapsed().as_secs_f32();
+        let beats = self.beat.beats();
         let period = Duration::from_secs_f64(1.0 / self.fps() as f64);
         let out = &mut self.outs[i];
         let Some(config) = out.config.as_ref() else { return };
@@ -386,6 +393,7 @@ impl Daemon {
             // The terminal may be on another monitor: the eye looks that way.
             gaze: focus.spot.map(|s| Gaze { at: to_canvas(s.at.0 - lx, s.at.1 - ly), look: still >= s.idle, dilate: s.dilate, away: s.away, crack: s.crack }),
             scared: focus.scared.is_some_and(|idle| still >= idle),
+            beat: std::mem::replace(&mut out.beats, beats) != beats,
         };
         let aspect = w as f32 / h as f32;
         out.world.update(dt, input, aspect);

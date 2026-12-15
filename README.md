@@ -21,6 +21,8 @@ Contents:
 - [Default configuration](#default-configuration)
 - [Colour accents](#colour-accents)
 - [Terminal gaze](#terminal-gaze)
+- [Frightened search](#frightened-search)
+- [Music beat](#music-beat)
 - [Pause over IPC](#pause-over-ipc)
 - [Illogical Impulse and quickshell](#illogical-impulse-and-quickshell)
 - [Make your own scene](#make-your-own-scene)
@@ -157,6 +159,8 @@ How it behaves:
   is still, see [Terminal gaze](#terminal-gaze).
 - Nothing focused: on Hyprland, when no window has focus and the mouse is
   still, the eye darts around in fear, see [Frightened search](#frightened-search).
+- Music: while music plays, the eye looks around on its bass hits instead of
+  at random, see [Music beat](#music-beat). Needs cava.
 - Clicks reach the wallpaper only on bare desktop.
 - Frames are driven by the compositor's frame callbacks. A monitor whose
   wallpaper is fully covered gets none, so a hidden wallpaper does no work.
@@ -209,6 +213,15 @@ kitty_socket = "kitty-{pid}"
 [scared]
 enabled = true            # dart around in fear while no window has focus
 idle = 3.0                # seconds the mouse must be still first
+
+[music]
+enabled = true            # look around on the bass hits while music plays (needs cava)
+cava = "cava"             # the cava program
+method = ""               # cava's input method; "" = cava's default
+source = ""               # cava's input source; "" = what plays on the default output
+low = 40                  # bass band, Hz
+high = 150
+threshold = 1.0           # how strong a hit must be; higher = only the strongest
 ```
 
 See [Terminal gaze](#terminal-gaze) for what each one does, and for the two
@@ -413,7 +426,43 @@ Settings, in section `[scared]` of `~/.config/wall-hunt/config.toml`:
 | `enabled` | `true` | `false` turns the search off; the eye then follows the cursor or wanders as before |
 | `idle` | `3.0` | seconds the mouse must stay still before the search starts; `0` starts it as soon as nothing has focus |
 
-The search works even with `[terminal] enabled = false`.
+The search works even with `[terminal] enabled = false`. While music
+plays, the eye jumps on the bass instead, see [Music beat](#music-beat).
+
+## Music beat
+
+While music plays, an eye that looks around moves to a new spot on each
+bass hit (a kick drum, for example) instead of at random times. This
+applies to the [frightened search](#frightened-search) and to the quick
+idle glances when the eye has nothing to watch (the cursor is on another
+monitor, or the scene turns `eye_tracking` off). It never takes the eye
+off the cursor or off a focused terminal. After 4 seconds without a hit,
+the eye looks around at random again.
+
+It needs [cava](https://github.com/karlstav/cava) (`pacman -S cava`).
+wall-hunt runs it with a config of its own, written to
+`$XDG_RUNTIME_DIR/wall-hunt-cava.conf`, which keeps only the bass (40 to
+150 Hz) and prints its level as text 60 times a second; your own cava
+config is not touched. A hit is a jump of that level well above its average
+over the last half second, at most 4 a second. A steady bass line does not
+count, and sound must go on for a second before it counts as music, so a
+notification does not move the eye.
+
+cava runs only while the wallpaper draws: it stops about 3 seconds after
+the wallpaper is paused or covered, and starts again when it draws. It
+costs about 2% of one core. Without cava, the eye looks around at random
+as before.
+
+Settings, in section `[music]` of `~/.config/wall-hunt/config.toml`:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `true` | `false` turns it off and does not run cava |
+| `cava` | `"cava"` | the cava program, a name in `PATH` or a path |
+| `method` | `""` | cava's input method (`pipewire`, `pulse`, ...); empty leaves cava's default |
+| `source` | `""` | cava's input source; empty is what plays on the default output |
+| `low`, `high` | `40`, `150` | the bass band, in Hz |
+| `threshold` | `1.0` | how strong a hit must be; higher takes only the strongest hits, lower catches softer ones |
 
 ## Pause over IPC
 
@@ -669,6 +718,7 @@ pointing down. Wider screens show more of the canvas at the sides.
 | `src/theme.rs` | accent colours: fixed, or read from Illogical Impulse, with fading |
 | `src/daemon.rs` | the layer-shell wallpaper daemon: one surface per monitor, frame callbacks, Hyprland cursor, mpv-style IPC, pid file |
 | `src/gaze.rs` | terminal gaze: finds the focused terminal and the end of its text (Hyprland and kitty), reads `config.toml` |
+| `src/beat.rs` | music beat: runs cava on the bass and finds its hits |
 | `src/preview.rs` | the winit preview window |
 | `integrations/illogical-impulse/` | the quickshell patch and its install script |
 

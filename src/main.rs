@@ -1,3 +1,4 @@
+mod beat;
 mod daemon;
 mod font;
 mod format;
@@ -227,7 +228,7 @@ fn render(args: &[String]) -> Result<()> {
         if close_at.is_some_and(|c| t >= c) {
             world.close();
         }
-        let input = Input { mouse: mouse.unwrap_or_default(), inside: mouse.is_some(), click, gaze, scared };
+        let input = Input { mouse: mouse.unwrap_or_default(), inside: mouse.is_some(), click, gaze, scared, beat: false };
         world.update(dt, input, aspect);
     }
     let mut insts = Vec::new();

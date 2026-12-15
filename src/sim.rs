@@ -19,6 +19,9 @@ pub struct Input {
     /// No window has focus and the mouse has been still a while: eyes dart
     /// around as if searching for something in fear.
     pub scared: bool,
+    /// A bass hit while music plays (see `beat.rs`): an idle or frightened
+    /// eye looks to a new spot.
+    pub beat: bool,
 }
 
 /// Where eyes look instead of the cursor.
@@ -326,9 +329,14 @@ struct EyeRt {
     /// Idle glance: where the eye looks now, and when it moves on.
     glance: Vec2,
     next_glance: f32,
+    /// The glance followed a bass hit.
+    on_beat: bool,
 }
 
 const BLINK_TIME: f32 = 0.22;
+/// After a bass hit, how long an idle or frightened eye waits for the next
+/// one before it looks around at random again.
+const BEAT_HOLD: f32 = 4.0;
 /// Widest pupil, while a password cracker runs: it fills the whole iris
 /// (the shader draws it at radius `mix(0.12, 0.7, pupil)`, about 1.02; the
 /// iris ends at 1).
@@ -353,6 +361,7 @@ impl EyeRt {
             next_dart: 0.0,
             glance: Vec2::ZERO,
             next_glance: 0.0,
+            on_beat: false,
         }
     }
 
@@ -376,38 +385,60 @@ impl EyeRt {
         } else if w.scared {
             // Nothing has focus: dart from one spot to the next, mostly
             // near the edge of what the eye can see, now and then a quick
-            // look back close to the last one.
-            if w.t >= self.next_dart {
+            // look back close to the last one. While music plays, on its
+            // bass hits; the random timer waits until the hits stop.
+            if w.beat || w.t >= self.next_dart {
                 let a = self.rng.range(0.0, TAU);
                 let r = self.rng.range(0.55, 1.0);
                 let next = dir(a) * r;
-                self.dart = if self.rng.f() < 0.25 {
+                self.dart = if !w.beat && self.rng.f() < 0.25 {
                     (self.dart + vec2(self.rng.sym(0.35), self.rng.sym(0.35))).clamp_length_max(1.0)
                 } else {
                     next
                 };
-                self.next_dart = w.t + self.rng.range(0.12, 0.6);
+                self.next_dart = w.t + if w.beat { BEAT_HOLD } else { self.rng.range(0.12, 0.6) };
             }
             self.dart
         } else if w.eye_tracking && w.presence > 0.01 {
             (to / reach).clamp_length_max(1.0) * w.presence
         } else {
             // Idle: quick glances at random spots, held for a random
-            // while; now and then back to the middle.
+            // while; now and then back to the middle. While music plays,
+            // on its bass hits instead: a hit moves the eye, and the random
+            // timer waits until the hits stop.
             idle = true;
-            if w.t >= self.next_glance {
+            if w.beat {
+                // Far enough from the last spot to read as a move.
+                let mut next = self.glance;
+                for _ in 0..4 {
+                    next = vec2(self.rng.sym(0.8), self.rng.sym(0.6)).clamp_length_max(1.0);
+                    if next.distance(self.glance) > 0.5 {
+                        break;
+                    }
+                }
+                self.glance = next;
+                self.next_glance = w.t + BEAT_HOLD;
+                self.on_beat = true;
+            } else if w.t >= self.next_glance {
                 self.glance = if self.rng.f() < 0.2 {
                     Vec2::ZERO
                 } else {
                     vec2(self.rng.sym(0.8), self.rng.sym(0.6)).clamp_length_max(1.0)
                 };
                 self.next_glance = w.t + self.rng.range(0.4, 3.5);
+                self.on_beat = false;
             }
             self.glance
         };
-        // Saccade-like: fast but not instant; frightened ones and idle
-        // glances snap.
-        let speed = if w.scared && w.away.is_none() { 28.0 } else if idle { 20.0 } else { 9.0 };
+        // Saccade-like: fast but not instant; frightened ones, idle
+        // glances and glances on the beat snap.
+        let speed = if w.scared && w.away.is_none() || idle && self.on_beat {
+            28.0
+        } else if idle {
+            20.0
+        } else {
+            9.0
+        };
         self.look += (goal - self.look) * (1.0 - (-dt * speed).exp());
 
         // The cursor is a lantern: the closer it is, the narrower the pupil.
@@ -1233,6 +1264,8 @@ struct Ctx<'a> {
     crack: bool,
     /// Nothing has focus and the mouse is still: frightened search.
     scared: bool,
+    /// A bass hit in the music.
+    beat: bool,
     click: bool,
     click_pos: Vec2,
     eye_tracking: bool,
@@ -1408,6 +1441,7 @@ impl World {
             away: input.gaze.filter(|g| g.away).map(|g| g.at),
             crack: input.gaze.is_some_and(|g| g.crack),
             scared: input.scared,
+            beat: input.beat,
             click,
             click_pos: self.mouse,
             eye_tracking: it.eye_tracking,

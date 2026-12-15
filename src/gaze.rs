@@ -18,8 +18,8 @@
 //! something in fear. See `Scared`.
 //!
 //! Settings live in `$XDG_CONFIG_HOME/wall-hunt/config.toml`, sections
-//! `[terminal]` and `[scared]`, and are read again whenever that file
-//! changes.
+//! `[terminal]` and `[scared]` (and `[music]`, see `beat.rs`), and are read
+//! again whenever that file changes.
 
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -109,6 +109,9 @@ impl Default for Scared {
 struct File {
     terminal: Config,
     scared: Scared,
+    /// Read by `beat.rs`; parsed here too, so a mistake in it is reported.
+    #[serde(rename = "music")]
+    _music: crate::beat::Config,
 }
 
 pub fn config_path() -> Option<PathBuf> {
