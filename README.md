@@ -454,22 +454,29 @@ eye looks around at random again.
 It needs [cava](https://github.com/karlstav/cava) (`pacman -S cava`).
 wall-hunt runs it with a config of its own, written to
 `$XDG_RUNTIME_DIR/wall-hunt-cava.conf`, which splits 50 Hz to 10 kHz into
-8 bands and prints them as text 60 times a second; your own cava config is
-not touched.
+8 bands and prints them as text 60 times a second at a fixed gain; your
+own cava config is not touched.
 
-The bands are compressed the way the ear hears loudness (logarithmically),
-so a quiet band rising counts too. A hit is the first frame where the
-spectral flux (how much the bands rose since the last frame, counting the
-kick and snare bands fully, the top ones little or not at all) rises above
-twice its average over the last half second, at most about 6 a second.
-The kick, the snare and other strong accents give hits; hi-hats, small
-notes, held notes and a steady bass line do not. A hit's strength is how
-far it rose above that bar, against the strongest hit of the last few
-seconds. On three songs (folk, hardstyle, folk dance) 2 to 3 hits a
-second come, and 74 to 88% of the clearly heard accents (6 dB or more)
-give one. Sound must go on for a second
-before it counts as music, so a notification does not move the eye. cava
-itself adds about 25 ms.
+**The same sound gets the same reaction all through a song.** Nothing in
+the detection depends on how loud the last few seconds were: cava's
+autosens is off (it keeps changing the gain, so a kick would come out
+softer after a loud passage), and hits and their strength are measured on
+a fixed scale. A different song can react differently to similar sounds,
+since its mix is its own. The system volume changes nothing: cava reads
+the output before the volume control.
+
+The bands go on a log scale, like decibels, down to about -70 dB. On it a
+louder or softer song only shifts every level by the same amount, so a
+song mastered 10 dB softer still keeps over 90% of its hits, as strong.
+A hit is the first frame where the spectral flux (how much the bands rose
+since the last frame, counting the kick and snare bands fully, the top
+ones little or not at all) rises above a fixed bar, at most about 6 a
+second: about 2 a second on a pop song. The kick, the snare and other
+strong accents give hits; hi-hats, small notes, held notes and a steady
+bass line do not. A hit's strength is how much the level rose to it from
+the frames just before. Sound must go on for a second before it counts as
+music, so a notification does not move the eye. cava itself adds about
+25 ms.
 
 cava runs only while the wallpaper draws: it stops about 3 seconds after
 the wallpaper is paused or covered, and starts again when it draws. It
@@ -486,7 +493,7 @@ Settings, in section `[music]` of `~/.config/wall-hunt/config.toml`:
 | `source` | `""` | cava's input source; empty is what plays on the default output |
 | `low`, `high` | `50`, `10000` | the band cava listens to, in Hz; `40`, `150` follows only the bass |
 | `follow` | `"accents"` | which sounds move the eye: `"accents"` (kick, snare, other strong hits) or `"all"` (also hi-hats, cymbals and small notes) |
-| `threshold` | `1.0` | how strong an onset must be to count as a hit; higher takes only the strongest hits, lower catches softer ones |
+| `threshold` | `1.0` | scales the fixed bar a hit must cross; higher takes only the strongest hits, lower catches softer ones (try `0.7` for quiet acoustic music) |
 | `min_gap` | `0.15` | hits closer together than this many seconds count as one; raise it for calmer movement |
 | `scared` | `true` | move on the hits during the frightened search; `false` keeps it darting at random |
 | `idle` | `true` | move on the hits during idle glances; `false` keeps them random |

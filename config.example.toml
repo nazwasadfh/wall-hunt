@@ -82,8 +82,9 @@ high = 10000
 #   "all"      every hit, also hi-hats, cymbals and small notes
 follow = "accents"
 
-# How strong an onset must be to count as a hit: 1 = default, higher takes
-# only the strongest hits, lower catches softer ones.
+# Scales the fixed bar a hit must cross: 1 = default, higher takes only the
+# strongest hits, lower catches softer ones (try 0.7 for quiet acoustic
+# music).
 threshold = 1.0
 
 # Hits closer together than this many seconds count as one.
