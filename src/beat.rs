@@ -27,6 +27,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde::Deserialize;
 
+use crate::sim::MusicFx;
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -43,13 +45,52 @@ pub struct Config {
     /// The band cava listens to, in Hz.
     pub low: u32,
     pub high: u32,
+    /// Which sounds count: the accents (kick, snare) or every hit (also
+    /// hi-hats, cymbals and small notes).
+    pub follow: Follow,
     /// How much stronger than its recent average an onset must be to count
     /// as a hit: 1 = default, higher takes only the strongest hits.
     pub threshold: f32,
+    /// Hits closer together than this many seconds are one hit.
+    pub min_gap: f32,
+    /// Move on the hits in the frightened search, and in idle glances.
+    pub scared: bool,
+    pub idle: bool,
+    /// How far out the weakest hit throws the eye, 0 to 1.
+    pub reach: f32,
+    /// Share of the way back towards the middle the eye settles after a
+    /// hit, 0 to 0.9.
+    pub settle: f32,
+    /// How much wider a hit of full strength kicks the pupil, 0 to 1.
+    pub pupil: f32,
+    /// Seconds without a hit before the eye looks around at random again.
+    pub hold: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Follow {
+    Accents,
+    All,
+}
+
+impl Config {
+    /// The eye's part of the settings, within sensible bounds.
+    fn fx(&self) -> MusicFx {
+        MusicFx {
+            scared: self.scared,
+            idle: self.idle,
+            reach: self.reach.clamp(0.0, 1.0),
+            settle: self.settle.clamp(0.0, 0.9),
+            pupil: self.pupil.clamp(0.0, 1.0),
+            hold: self.hold.clamp(0.5, 60.0),
+        }
+    }
 }
 
 impl Default for Config {
     fn default() -> Self {
+        let fx = MusicFx::default();
         Config {
             enabled: true,
             cava: "cava".into(),
@@ -57,7 +98,15 @@ impl Default for Config {
             source: String::new(),
             low: 50,
             high: 10000,
+            follow: Follow::Accents,
             threshold: 1.0,
+            min_gap: 0.15,
+            scared: fx.scared,
+            idle: fx.idle,
+            reach: fx.reach,
+            settle: fx.settle,
+            pupil: fx.pupil,
+            hold: fx.hold,
         }
     }
 }
@@ -76,6 +125,8 @@ struct Shared {
     /// strength of the last one.
     beats: u64,
     strength: f32,
+    /// How the eye moves on them, from the config file.
+    fx: MusicFx,
     /// Last time the render loop asked: cava stops when nobody draws.
     asked: Option<Instant>,
 }
@@ -95,12 +146,13 @@ impl Listener {
         Listener { shared }
     }
 
-    /// Hits so far, and the strength of the last one, 0 to 1. A change of
-    /// the count since the last call is a new hit.
-    pub fn beats(&self) -> (u64, f32) {
+    /// Hits so far, the strength of the last one (0 to 1), and how the eye
+    /// moves on them. A change of the count since the last call is a new
+    /// hit.
+    pub fn beats(&self) -> (u64, f32, MusicFx) {
         let mut s = self.shared.lock().unwrap();
         s.asked = Some(Instant::now());
-        (s.beats, s.strength)
+        (s.beats, s.strength, s.fx)
     }
 }
 
@@ -118,6 +170,7 @@ fn listen_loop(shared: &Mutex<Shared>, paused: &AtomicBool) {
             if m != mtime {
                 mtime = m;
                 cfg = m.and_then(|_| load(p)).unwrap_or_default();
+                shared.lock().unwrap().fx = cfg.fx();
                 warned = false;
             }
         }
@@ -182,7 +235,7 @@ fn run_cava(
     let mut child = Cava(cmd.spawn().map_err(|e| format!("cannot run `{}`: {e}", cfg.cava))?);
     let out = child.0.stdout.take().expect("piped stdout");
     let started = Instant::now();
-    let mut hits = Hits::new(cfg.threshold);
+    let mut hits = Hits::new(cfg);
     let mut checked = Instant::now();
     for line in BufReader::new(out).lines() {
         let Ok(line) = line else { break };
@@ -263,12 +316,10 @@ fn parse_bands(line: &str) -> Vec<f32> {
         .collect()
 }
 
-/// Hits closer together than this are one hit (0.15 s).
-const MIN_GAP: u32 = (RATE * 0.15) as u32;
 /// How much each band counts towards a hit, from the lowest (50 Hz) to the
-/// highest (10 kHz): the kick and the snare's body fully, its rattle less,
-/// hi-hats and cymbals hardly or not at all.
-const WEIGHTS: [f32; BANDS] = [1.0, 1.0, 1.0, 1.0, 0.6, 0.4, 0.2, 0.0];
+/// highest (10 kHz), when following the accents: the kick and the snare's
+/// body fully, its rattle less, hi-hats and cymbals hardly or not at all.
+const ACCENTS: [f32; BANDS] = [1.0, 1.0, 1.0, 1.0, 0.6, 0.4, 0.2, 0.0];
 /// How fast the loudest recent hit, against which strength is measured,
 /// is forgotten: e times in 6 s.
 const PEAK_MEMORY: f32 = RATE * 6.0;
@@ -283,16 +334,20 @@ const QUIET: f32 = 0.02;
 /// and how strong each is.
 ///
 /// Onset strength is the spectral flux: how much the bands rose since the
-/// last frame, weighed by `WEIGHTS` towards the drums. A hit is the first
-/// frame it rises well above twice its average over the last half second,
-/// so the kick, the snare and other strong accents count, and hi-hats,
-/// small notes, held notes and a steady bass line do not. Firing as it
+/// last frame, weighed by `ACCENTS` towards the drums (or every band alike,
+/// with `follow = "all"`). A hit is the first frame it rises well above
+/// twice its average over the last half second, so the kick, the snare and
+/// other strong accents count, and hi-hats, small notes, held notes and a
+/// steady bass line do not. Firing as it
 /// crosses, not at its peak, gains a frame. Hits come as unevenly as they
 /// do in the music: no tempo is imposed. Its strength is how far its flux
 /// rose above that bar, against how far the strongest hit of the last few
 /// seconds did.
 struct Hits {
     threshold: f32,
+    weights: [f32; BANDS],
+    /// Frames between hits, at least.
+    min_gap: u32,
     prev: Vec<f32>,
     /// Flux of the last frame, its recent average, and the strongest
     /// recent hit.
@@ -309,15 +364,21 @@ struct Hits {
 }
 
 impl Hits {
-    fn new(threshold: f32) -> Self {
+    fn new(cfg: &Config) -> Self {
+        let min_gap = (cfg.min_gap.clamp(0.05, 2.0) * RATE).round() as u32;
         Hits {
-            threshold: threshold.clamp(0.3, 3.0),
+            threshold: cfg.threshold.clamp(0.3, 3.0),
+            weights: match cfg.follow {
+                Follow::Accents => ACCENTS,
+                Follow::All => [1.0; BANDS],
+            },
+            min_gap,
             prev: Vec::new(),
             last: 0.0,
             armed: true,
             avg: 0.0,
             peak: 0.05,
-            since: MIN_GAP,
+            since: min_gap,
             sound: 0,
             quiet: 0,
         }
@@ -337,8 +398,9 @@ impl Hits {
             }
         }
         let flux = if self.prev.len() == bands.len() {
-            let total: f32 = WEIGHTS.iter().take(bands.len()).sum();
-            let rise: f32 = bands.iter().zip(&self.prev).zip(WEIGHTS).map(|((b, p), w)| (b - p).max(0.0) * w).sum();
+            let total: f32 = self.weights.iter().take(bands.len()).sum();
+            let rise: f32 =
+                bands.iter().zip(&self.prev).zip(self.weights).map(|((b, p), w)| (b - p).max(0.0) * w).sum();
             rise / total.max(1e-6)
         } else {
             0.0
@@ -350,7 +412,7 @@ impl Hits {
             self.armed = true;
         }
         let bar = self.avg * (1.0 + self.threshold) + 0.02 * self.threshold;
-        let hit = self.armed && flux > bar && self.since >= MIN_GAP;
+        let hit = self.armed && flux > bar && self.since >= self.min_gap;
         let strength = hit.then(|| {
             self.armed = false;
             self.since = 0;
@@ -386,7 +448,7 @@ mod tests {
     }
 
     fn hits(frames: &[Vec<f32>]) -> Vec<(usize, f32)> {
-        let mut h = Hits::new(1.0);
+        let mut h = Hits::new(&Config::default());
         frames.iter().enumerate().filter_map(|(i, f)| h.feed(f).map(|s| (i, s))).collect()
     }
 
@@ -401,8 +463,21 @@ mod tests {
     }
 
     #[test]
-    fn hi_hats_alone_give_no_hits() {
-        assert!(hits(&drums(600, 15, 7..8, |_| 1.0)).is_empty());
+    fn hi_hats_count_only_when_following_all() {
+        let hats = drums(600, 15, 7..8, |_| 1.0);
+        assert!(hits(&hats).is_empty());
+        let mut h = Hits::new(&Config { follow: Follow::All, ..Config::default() });
+        let n = hats.iter().filter(|f| h.feed(f).is_some()).count();
+        assert!(n >= 30, "{n} hits");
+    }
+
+    #[test]
+    fn settings_parse_and_stay_in_bounds() {
+        let f: File = toml::from_str("[music]\nfollow = \"all\"\nreach = 3.0\nsettle = -1\nhold = 0\nidle = false").unwrap();
+        assert_eq!(f.music.follow, Follow::All);
+        let fx = f.music.fx();
+        assert_eq!((fx.reach, fx.settle, fx.hold, fx.idle, fx.scared), (1.0, 0.0, 0.5, false, true));
+        assert!(toml::from_str::<File>("[music]\nfollow = \"vocals\"").is_err());
     }
 
     #[test]

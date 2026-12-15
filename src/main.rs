@@ -228,7 +228,7 @@ fn render(args: &[String]) -> Result<()> {
         if close_at.is_some_and(|c| t >= c) {
             world.close();
         }
-        let input = Input { mouse: mouse.unwrap_or_default(), inside: mouse.is_some(), click, gaze, scared, beat: 0.0 };
+        let input = Input { mouse: mouse.unwrap_or_default(), inside: mouse.is_some(), click, gaze, scared, ..Input::default() };
         world.update(dt, input, aspect);
     }
     let mut insts = Vec::new();

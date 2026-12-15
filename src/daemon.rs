@@ -363,7 +363,7 @@ impl Daemon {
         let global = self.cursor();
         let focus = self.terminal.as_ref().map(|t| t.focus()).unwrap_or_default();
         let still = self.moved_at.elapsed().as_secs_f32();
-        let (beats, strength) = self.beat.beats();
+        let (beats, strength, music) = self.beat.beats();
         let period = Duration::from_secs_f64(1.0 / self.fps() as f64);
         let out = &mut self.outs[i];
         let Some(config) = out.config.as_ref() else { return };
@@ -394,6 +394,7 @@ impl Daemon {
             gaze: focus.spot.map(|s| Gaze { at: to_canvas(s.at.0 - lx, s.at.1 - ly), look: still >= s.idle, dilate: s.dilate, away: s.away, crack: s.crack }),
             scared: focus.scared.is_some_and(|idle| still >= idle),
             beat: if std::mem::replace(&mut out.beats, beats) != beats { strength.max(0.01) } else { 0.0 },
+            music,
         };
         let aspect = w as f32 / h as f32;
         out.world.update(dt, input, aspect);

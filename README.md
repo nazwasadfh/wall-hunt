@@ -221,7 +221,15 @@ method = ""               # cava's input method; "" = cava's default
 source = ""               # cava's input source; "" = what plays on the default output
 low = 50                  # band cava listens to, Hz
 high = 10000
+follow = "accents"        # "accents" (kick, snare) or "all" (also hi-hats, small notes)
 threshold = 1.0           # how strong a hit must be; higher = only the strongest
+min_gap = 0.15            # seconds between hits, at least
+scared = true             # move on the hits in the frightened search
+idle = true               # and in idle glances
+reach = 0.6               # how far out the weakest hit throws the eye, 0..1
+settle = 0.3              # how far it settles back after a hit, 0..0.9
+pupil = 0.45              # pupil kick on a full-strength hit, 0..1; 0 = off
+hold = 4.0                # seconds without a hit before random glances return
 ```
 
 See [Terminal gaze](#terminal-gaze) for what each one does, and for the two
@@ -477,7 +485,78 @@ Settings, in section `[music]` of `~/.config/wall-hunt/config.toml`:
 | `method` | `""` | cava's input method (`pipewire`, `pulse`, ...); empty leaves cava's default |
 | `source` | `""` | cava's input source; empty is what plays on the default output |
 | `low`, `high` | `50`, `10000` | the band cava listens to, in Hz; `40`, `150` follows only the bass |
+| `follow` | `"accents"` | which sounds move the eye: `"accents"` (kick, snare, other strong hits) or `"all"` (also hi-hats, cymbals and small notes) |
 | `threshold` | `1.0` | how strong an onset must be to count as a hit; higher takes only the strongest hits, lower catches softer ones |
+| `min_gap` | `0.15` | hits closer together than this many seconds count as one; raise it for calmer movement |
+| `scared` | `true` | move on the hits during the frightened search; `false` keeps it darting at random |
+| `idle` | `true` | move on the hits during idle glances; `false` keeps them random |
+| `reach` | `0.6` | how far out the weakest hit throws the eye, 0 to 1; the strongest throw it all the way, and the frightened search goes 0.1 further |
+| `settle` | `0.3` | share of the way back towards the middle the eye settles after a hit as its sound fades, 0 to 0.9; `0` holds it still |
+| `pupil` | `0.45` | how much wider a full-strength hit kicks the pupil, 0 to 1; `0` turns the kick off |
+| `hold` | `4.0` | seconds without a hit before the eye looks around at random again |
+
+Every key takes effect within a second of saving the file, without a
+restart. Changing `enabled`, `follow`, `threshold`, `min_gap`, the band or
+the cava keys restarts cava, which takes a moment to find the music again.
+
+### Music settings in a shell
+
+wall-hunt has no settings window of its own: a shell that wants switches
+and sliders for these settings only has to write `config.toml`, and the
+running daemon picks the change up. A small helper does it safely for one
+key at a time, leaving the other sections and keys as they are. Save it as
+`~/.local/bin/wall-hunt-set` and make it executable:
+
+```sh
+#!/bin/sh
+# wall-hunt-set SECTION KEY VALUE: set one key in wall-hunt's config.toml.
+# Strings need their TOML quotes: wall-hunt-set music follow '"all"'
+f="${XDG_CONFIG_HOME:-$HOME/.config}/wall-hunt/config.toml"
+mkdir -p "${f%/*}" && touch "$f"
+grep -q "^\[$1\]" "$f" || printf '\n[%s]\n' "$1" >> "$f"
+if sed -n "/^\[$1\]/,/^\[/p" "$f" | grep -q "^$2 *="; then
+    sed -i "/^\[$1\]/,/^\[/ s|^$2 *=.*|$2 = $3|" "$f"
+else
+    sed -i "/^\[$1\]/a $2 = $3" "$f"
+fi
+```
+
+Then, for example, `wall-hunt-set music enabled false` turns the music
+beat off, and `wall-hunt-set music reach 0.8` makes every move bigger.
+The same works for `[terminal]` and `[scared]`.
+
+**In Illogical Impulse,** the settings app is made of QML pages in
+`modules/ii/settings/pages/` of the quickshell config (for example
+`QuickConfig.qml`). This repository's patch does not add music settings
+there, but they take a few lines. II keeps its own options in its JSON
+config; these go to wall-hunt's file instead, through the helper above,
+started with a Quickshell `Process`. A switch and a slider, placed inside
+a section of such a page:
+
+```qml
+ConfigSwitch {
+    buttonIcon: "music_note"
+    text: "Wallpaper eye follows the music"
+    checked: true
+    onCheckedChanged: wallHuntSet.exec(["wall-hunt-set", "music", "enabled", checked ? "true" : "false"])
+}
+ConfigSlider {
+    buttonIcon: "open_with"
+    text: "Move size"
+    from: 0; to: 1; stepSize: 0.05
+    value: 0.6
+    onMoved: wallHuntSet.exec(["wall-hunt-set", "music", "reach", value.toFixed(2)])
+}
+Process { id: wallHuntSet }
+```
+
+`Process` needs `import Quickshell.Io` at the top of the page. `checked`
+and `value` above start from the defaults; to show what the file holds,
+read it at start with another `Process` (for example `grep` on
+`config.toml`) and set them from its output. Use full paths
+(`$HOME/.local/bin/wall-hunt-set`) if `~/.local/bin` is not in the `PATH`
+that quickshell runs with. Other shells (Waybar, eww, AGS) can call the
+same helper from a button or a slider.
 
 ## Pause over IPC
 

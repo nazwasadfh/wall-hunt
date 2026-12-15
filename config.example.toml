@@ -77,6 +77,34 @@ source = ""
 low = 50
 high = 10000
 
+# Which sounds move the eye:
+#   "accents"  the kick, the snare and other strong hits
+#   "all"      every hit, also hi-hats, cymbals and small notes
+follow = "accents"
+
 # How strong an onset must be to count as a hit: 1 = default, higher takes
 # only the strongest hits, lower catches softer ones.
 threshold = 1.0
+
+# Hits closer together than this many seconds count as one.
+min_gap = 0.15
+
+# Where the eye moves on the hits: in the frightened search, and in idle
+# glances.
+scared = true
+idle = true
+
+# How far out the weakest hit throws the eye, 0 to 1 (the strongest throw it
+# all the way; the frightened search goes 0.1 further).
+reach = 0.6
+
+# How far back towards the middle the eye settles after a hit, as its sound
+# fades, 0 to 0.9. 0 holds it where the hit threw it.
+settle = 0.3
+
+# How much wider a hit of full strength kicks the pupil, 0 to 1. 0 turns
+# the kick off.
+pupil = 0.45
+
+# Seconds without a hit before the eye looks around at random again.
+hold = 4.0

@@ -9,7 +9,7 @@ use crate::render::*;
 use crate::scene::*;
 
 /// Cursor state in canvas coordinates.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct Input {
     pub mouse: Vec2,
     pub inside: bool,
@@ -23,6 +23,38 @@ pub struct Input {
     /// 0 for none. An idle or frightened eye moves, as far as the hit is
     /// strong.
     pub beat: f32,
+    /// How the eye moves on those hits, from `[music]` in config.toml.
+    pub music: MusicFx,
+}
+
+/// How an eye that looks around moves on the hits of the music.
+#[derive(Clone, Copy, Debug)]
+pub struct MusicFx {
+    /// Move on the hits in the frightened search, and in idle glances.
+    pub scared: bool,
+    pub idle: bool,
+    /// How far out the weakest hit throws the eye, 0 to 1; the strongest
+    /// throw it all the way.
+    pub reach: f32,
+    /// Share of the way back towards the middle the eye settles after a
+    /// hit, as its sound fades.
+    pub settle: f32,
+    /// How much wider a hit of full strength kicks the pupil.
+    pub pupil: f32,
+    /// Seconds without a hit before the eye looks around at random again.
+    pub hold: f32,
+}
+
+impl Default for MusicFx {
+    fn default() -> Self {
+        MusicFx { scared: true, idle: true, reach: 0.6, settle: 0.3, pupil: 0.45, hold: 4.0 }
+    }
+}
+
+impl Default for Input {
+    fn default() -> Self {
+        Input { mouse: Vec2::ZERO, inside: false, click: false, gaze: None, scared: false, beat: 0.0, music: MusicFx::default() }
+    }
 }
 
 /// Where eyes look instead of the cursor.
@@ -336,15 +368,9 @@ struct EyeRt {
 }
 
 const BLINK_TIME: f32 = 0.22;
-/// After a hit in the music, how long an idle or frightened eye waits for the next
-/// one before it looks around at random again.
-const BEAT_HOLD: f32 = 4.0;
-/// After a hit, the eye settles back this share of the way towards the
-/// middle, over about this many seconds, as the sound of the hit fades.
-const HIT_SETTLE: f32 = 0.3;
+/// After a hit, the eye settles back (`MusicFx::settle`) over about this
+/// many seconds, as the sound of the hit fades.
 const HIT_FADE: f32 = 0.3;
-/// How much wider a hit of full strength kicks the pupil.
-const HIT_PUPIL: f32 = 0.45;
 /// Widest pupil, while a password cracker runs: it fills the whole iris
 /// (the shader draws it at radius `mix(0.12, 0.7, pupil)`, about 1.02; the
 /// iris ends at 1).
@@ -385,6 +411,8 @@ impl EyeRt {
         let mut idle = false;
         // Looking around: idle, or in the frightened search.
         let mut around = false;
+        // A hit in the music moved the eye this frame.
+        let mut kicked = false;
         let goal = if let Some(a) = w.away {
             // A password is being typed there: look the other way, as far
             // as the eye turns, and up if the terminal is right behind it.
@@ -398,10 +426,12 @@ impl EyeRt {
             // look back close to the last one. While music plays, on its
             // hits; the random timer waits until they stop.
             around = true;
-            if w.beat > 0.0 {
-                self.dart = self.beat_spot(self.dart, w.beat, 0.7);
-                self.next_dart = w.t + BEAT_HOLD;
+            if w.beat > 0.0 && w.music.scared {
+                // A little further than idle glances: it is afraid.
+                self.dart = self.beat_spot(self.dart, w.beat, (w.music.reach + 0.1).min(1.0));
+                self.next_dart = w.t + w.music.hold;
                 self.hit = Some((w.t, w.beat));
+                kicked = true;
             } else if w.t >= self.next_dart {
                 self.hit = None;
                 let a = self.rng.range(0.0, TAU);
@@ -423,10 +453,11 @@ impl EyeRt {
             // on its hits instead; the random timer waits until they stop.
             idle = true;
             around = true;
-            if w.beat > 0.0 {
-                self.glance = self.beat_spot(self.glance, w.beat, 0.6);
-                self.next_glance = w.t + BEAT_HOLD;
+            if w.beat > 0.0 && w.music.idle {
+                self.glance = self.beat_spot(self.glance, w.beat, w.music.reach);
+                self.next_glance = w.t + w.music.hold;
                 self.hit = Some((w.t, w.beat));
+                kicked = true;
             } else if w.t >= self.next_glance {
                 self.hit = None;
                 self.glance = if self.rng.f() < 0.2 {
@@ -442,7 +473,7 @@ impl EyeRt {
         // little as the sound fades, so hits to the same side still show.
         let hit = self.hit.filter(|_| around);
         let goal = match hit {
-            Some((t0, _)) => goal * (1.0 - HIT_SETTLE * (1.0 - (-(w.t - t0) / HIT_FADE).exp())),
+            Some((t0, _)) => goal * (1.0 - w.music.settle * (1.0 - (-(w.t - t0) / HIT_FADE).exp())),
             None => goal,
         };
         // Saccade-like: fast but not instant; frightened ones and idle
@@ -473,8 +504,8 @@ impl EyeRt {
         let (pupil_goal, rate) = if w.crack { (pupil_goal.max(PUPIL_FULL), 8.0) } else { (pupil_goal, 3.0) };
         self.pupil += (pupil_goal - self.pupil) * (1.0 - (-dt * rate).exp());
         // A hit in the music, while looking around, kicks it wider.
-        if around && w.beat > 0.0 {
-            self.pupil = (self.pupil + HIT_PUPIL * w.beat).min(PUPIL_FULL);
+        if kicked {
+            self.pupil = (self.pupil + w.music.pupil * w.beat).min(PUPIL_FULL);
         }
 
         self.blink_age += dt;
@@ -1297,6 +1328,7 @@ struct Ctx<'a> {
     scared: bool,
     /// A hit in the music, by strength; 0 for none.
     beat: f32,
+    music: MusicFx,
     click: bool,
     click_pos: Vec2,
     eye_tracking: bool,
@@ -1473,6 +1505,7 @@ impl World {
             crack: input.gaze.is_some_and(|g| g.crack),
             scared: input.scared,
             beat: input.beat,
+            music: input.music,
             click,
             click_pos: self.mouse,
             eye_tracking: it.eye_tracking,
