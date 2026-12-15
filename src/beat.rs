@@ -1,14 +1,13 @@
 //! Music beat: while music plays, an eye that looks around (idle, or in its
-//! frightened search) moves to a new spot on each hit of the rhythm (kick,
-//! snare, clap, hi-hat) instead of at random times.
+//! frightened search) sways from side to side on its beat instead of
+//! looking around at random.
 //!
 //! A background thread runs cava (https://github.com/karlstav/cava) with a
 //! config of its own: 8 bands from 50 Hz to 10 kHz, printed as text 60 times
-//! a second. A hit is an onset: the sum of how much every band rose since
-//! the last frame (spectral flux) peaks well above its recent average. So a
-//! snare or a hi-hat counts as much as a kick, and a held note or a steady
-//! bass line does not. Sound has to go on for a second before it counts as
-//! music, so a notification does not move the eye.
+//! a second. From them it finds onsets (kick, snare, clap, hi-hat, struck
+//! notes) and a steady pulse locked to them, see `Pulse`. Sound has to go
+//! on for a second before it counts as music, so a notification does not
+//! move the eye.
 //!
 //! cava runs only while the wallpaper draws: it is stopped when the
 //! wallpaper is paused or hidden, and started again when it draws again.
@@ -43,8 +42,9 @@ pub struct Config {
     /// The band cava listens to, in Hz.
     pub low: u32,
     pub high: u32,
-    /// How much stronger than its recent average an onset must be to count
-    /// as a hit: 1 = default, higher takes only the strongest hits.
+    /// How much stronger than its recent average an onset must be for the
+    /// pulse to lock onto it: 1 = default, higher takes only the strongest
+    /// hits.
     pub threshold: f32,
 }
 
@@ -72,7 +72,7 @@ struct File {
 
 #[derive(Default)]
 struct Shared {
-    /// Hits since the start, counted only while music plays.
+    /// Ticks of the pulse since the start, counted only while music plays.
     beats: u64,
     /// Last time the render loop asked: cava stops when nobody draws.
     asked: Option<Instant>,
@@ -93,7 +93,7 @@ impl Listener {
         Listener { shared }
     }
 
-    /// Hits so far. A change since the last call is a new hit.
+    /// Beats so far. A change since the last call is a new beat.
     pub fn beats(&self) -> u64 {
         let mut s = self.shared.lock().unwrap();
         s.asked = Some(Instant::now());
@@ -179,11 +179,11 @@ fn run_cava(
     let mut child = Cava(cmd.spawn().map_err(|e| format!("cannot run `{}`: {e}", cfg.cava))?);
     let out = child.0.stdout.take().expect("piped stdout");
     let started = Instant::now();
-    let mut det = Detector::new(cfg.threshold);
+    let mut pulse = Pulse::new(cfg.threshold);
     let mut checked = Instant::now();
     for line in BufReader::new(out).lines() {
         let Ok(line) = line else { break };
-        if det.feed(&parse_bands(&line)) {
+        if pulse.feed(&parse_bands(&line)) {
             shared.lock().unwrap().beats += 1;
         }
         if checked.elapsed() >= Duration::from_millis(500) {
@@ -250,25 +250,22 @@ fn parse_bands(line: &str) -> Vec<f32> {
     line.split(';').filter_map(|v| v.trim().parse::<f32>().ok()).map(|v| v / 1000.0).collect()
 }
 
-/// Finds the hits of the rhythm in cava's frames, one frame at `RATE`.
-struct Detector {
-    threshold: f32,
-    /// The previous frame's bands.
-    prev: Vec<f32>,
-    /// Onset strength of the previous frame, and its recent average.
-    last: f32,
-    avg: f32,
-    /// The onset strength has peaked since the last hit.
-    armed: bool,
-    /// Frames since the last hit.
-    since: u32,
-    /// Frames of sound so far, and of silence since it last sounded.
-    sound: u32,
-    quiet: u32,
-}
-
-/// Hits closer together than this are one hit (0.2 s).
-const MIN_GAP: u32 = (RATE * 0.2) as u32;
+/// Onset strength history kept for the tempo (6 s).
+const HISTORY: usize = (RATE * 6.0) as usize;
+/// Tempo is estimated again this often (0.5 s), once there is this much
+/// history (2 s).
+const RETEMPO: u32 = (RATE * 0.5) as u32;
+const WARMUP: usize = (RATE * 2.0) as usize;
+/// The pulse's period lies between these (200 and 60 bpm) and leans
+/// towards 0.5 s (120 bpm).
+const PERIOD_MIN: f32 = RATE * 0.3;
+const PERIOD_MAX: f32 = RATE * 1.0;
+const PERIOD_LIKED: f32 = RATE * 0.5;
+/// How long before a predicted beat an onset may come and still be that
+/// beat (0.12 s), and how long after the pulse an onset still moves the
+/// next one (0.08 s).
+const EARLY: f32 = RATE * 0.12;
+const LATE: f32 = RATE * 0.08;
 /// Sound must go on this long to count as music (1 s).
 const MUSIC_AFTER: u32 = RATE as u32;
 /// A pause this long ends the music (1.5 s).
@@ -276,23 +273,64 @@ const MUSIC_GAP: u32 = (RATE * 1.5) as u32;
 /// Below this level, in every band, it is silence.
 const QUIET: f32 = 0.02;
 
-impl Detector {
+/// Turns cava's frames into a steady pulse that follows the music, one
+/// frame at `RATE`.
+///
+/// Onsets (spectral flux peaks) alone come unevenly: a melody note here, a
+/// skipped kick there, so an eye that moves on each of them looks out of
+/// time. Instead, the autocorrelation of the last 6 seconds of onset
+/// strength gives the period of the rhythm, and the pulse ticks at that
+/// period, phase-locked to the onsets: an onset close before a predicted
+/// beat (or just after it) moves the pulse onto it. Where an onset is
+/// missing, the pulse ticks on time anyway.
+struct Pulse {
+    threshold: f32,
+    /// Frames so far.
+    n: u32,
+    /// The previous frame's bands.
+    prev: Vec<f32>,
+    /// Onset strength history, its last value and recent average.
+    flux: std::collections::VecDeque<f32>,
+    last: f32,
+    avg: f32,
+    /// The onset strength has peaked since the last onset.
+    armed: bool,
+    /// Frame of the last onset.
+    onset_at: f32,
+    /// Period of the pulse in frames, while the music has a clear rhythm.
+    period: Option<f32>,
+    /// Frame of the next predicted beat, once the pulse has started, and of
+    /// the last tick.
+    next: Option<f32>,
+    ticked: f32,
+    /// Frames of sound so far, and of silence since it last sounded.
+    sound: u32,
+    quiet: u32,
+}
+
+impl Pulse {
     fn new(threshold: f32) -> Self {
-        Detector {
+        Pulse {
             threshold: threshold.clamp(0.3, 3.0),
+            n: 0,
             prev: Vec::new(),
+            flux: std::collections::VecDeque::with_capacity(HISTORY + 1),
             last: 0.0,
             avg: 0.0,
             armed: false,
-            since: MIN_GAP,
+            onset_at: -RATE,
+            period: None,
+            next: None,
+            ticked: -RATE,
             sound: 0,
             quiet: 0,
         }
     }
 
-    /// Takes the next frame's bands; true on a hit while music plays.
+    /// Takes the next frame's bands; true on a tick while music plays.
     fn feed(&mut self, bands: &[f32]) -> bool {
-        self.since = self.since.saturating_add(1);
+        self.n += 1;
+        let t = self.n as f32;
         if bands.iter().any(|&b| b > QUIET) {
             self.sound = self.sound.saturating_add(1);
             self.quiet = 0;
@@ -302,6 +340,7 @@ impl Detector {
                 self.sound = 0;
             }
         }
+
         // Onset strength: how much the bands rose, on average.
         let flux = if self.prev.len() == bands.len() && !bands.is_empty() {
             bands.iter().zip(&self.prev).map(|(b, p)| (b - p).max(0.0)).sum::<f32>() / bands.len() as f32
@@ -310,64 +349,147 @@ impl Detector {
         };
         self.prev.clear();
         self.prev.extend_from_slice(bands);
+        if self.flux.len() == HISTORY {
+            self.flux.pop_front();
+        }
+        self.flux.push_back(flux);
         // About half a second of memory.
         self.avg += (flux - self.avg) * (1.0 / (RATE * 0.5));
         if flux < self.last {
             self.armed = true;
         }
         self.last = flux;
-        let bar = self.avg * (1.0 + self.threshold) + 0.04 * self.threshold;
-        let hit = self.armed && flux > bar && self.since >= MIN_GAP;
-        if hit {
+        let bar = self.avg * (1.0 + 0.5 * self.threshold) + 0.02 * self.threshold;
+        let onset = self.armed && flux > bar && t - self.onset_at >= RATE * 0.1;
+        if onset {
             self.armed = false;
-            self.since = 0;
+            self.onset_at = t;
         }
-        hit && self.sound >= MUSIC_AFTER
+
+        if self.n % RETEMPO == 0 && self.flux.len() >= WARMUP {
+            self.period = period(self.flux.make_contiguous());
+            if self.period.is_none() {
+                self.next = None;
+            }
+        }
+        let Some(p) = self.period else { return false };
+        let tick = match self.next {
+            // Start on an onset.
+            None => onset,
+            // An onset close before the predicted beat: that is the beat.
+            Some(next) if onset && next - t <= EARLY && t - self.ticked > p * 0.5 => true,
+            // An onset right after a tick: the beat was a little later.
+            Some(_) if onset && t - self.ticked <= LATE => {
+                self.next = Some(t + p);
+                false
+            }
+            Some(next) => t >= next,
+        };
+        if tick {
+            self.ticked = t;
+            self.next = Some(match self.next {
+                Some(next) if !onset => next + p,
+                _ => t + p,
+            });
+        }
+        tick && self.sound >= MUSIC_AFTER
     }
+}
+
+/// The period of the rhythm in `flux`, in frames, or None when it has none
+/// clear enough: the strongest peak of its autocorrelation between
+/// `PERIOD_MIN` and `PERIOD_MAX`, weighed towards `PERIOD_LIKED` so a
+/// double or half tempo is not taken instead.
+fn period(flux: &[f32]) -> Option<f32> {
+    // Keep only the peaks: subtract a short moving average.
+    let n = flux.len();
+    let mut e: Vec<f32> = (0..n)
+        .map(|i| {
+            let (a, b) = (i.saturating_sub(4), (i + 5).min(n));
+            (flux[i] - flux[a..b].iter().sum::<f32>() / (b - a) as f32).max(0.0)
+        })
+        .collect();
+    let mean = e.iter().sum::<f32>() / n as f32;
+    e.iter_mut().for_each(|v| *v -= mean);
+    let ac = |lag: usize| e[lag..].iter().zip(&e).map(|(a, b)| a * b).sum::<f32>();
+    let zero = ac(0);
+    if zero <= 1e-6 {
+        return None;
+    }
+    let (lo, hi) = (PERIOD_MIN as usize, (PERIOD_MAX as usize).min(n - 2));
+    let acs: Vec<f32> = (lo - 1..=hi + 1).map(ac).collect();
+    let weight = |lag: f32| (-0.5 * (lag / PERIOD_LIKED).log2().powi(2)).exp();
+    let i = (1..acs.len() - 1).max_by(|&a, &b| {
+        let (la, lb) = ((lo - 1 + a) as f32, (lo - 1 + b) as f32);
+        (acs[a] * weight(la)).total_cmp(&(acs[b] * weight(lb)))
+    })?;
+    // A clear rhythm repeats: the peak holds a good share of the energy.
+    if acs[i] / zero < 0.2 {
+        return None;
+    }
+    // Between frames: fit a parabola through the peak.
+    let (a, b, c) = (acs[i - 1], acs[i], acs[i + 1]);
+    let den = a - 2.0 * b + c;
+    let d = if den.abs() > 1e-9 { (0.5 * (a - c) / den).clamp(-0.5, 0.5) } else { 0.0 };
+    Some((lo - 1 + i) as f32 + d)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A drum every `period` frames in the bands `at`: jumps to 1, then
-    /// decays, over a steady 0.3 in every band.
-    fn drums(frames: usize, period: usize, at: std::ops::Range<usize>) -> Vec<Vec<f32>> {
+    /// A drum every `period` frames in the bands `at`, unless `skip` says
+    /// otherwise: jumps to 1, then decays, over a steady 0.3 in every band.
+    fn drums(frames: usize, period: usize, at: std::ops::Range<usize>, skip: impl Fn(usize) -> bool) -> Vec<Vec<f32>> {
+        let mut d = 0.0f32;
         (0..frames)
             .map(|i| {
-                let d = (-((i % period) as f32) / 6.0).exp();
+                if i % period == 0 && !skip(i / period) {
+                    d = 1.0;
+                }
+                d *= (-1.0f32 / 6.0).exp();
                 (0..BANDS).map(|b| if at.contains(&b) { 0.3 + 0.7 * d } else { 0.3 }).collect()
             })
             .collect()
     }
 
-    fn hits(frames: &[Vec<f32>]) -> usize {
-        let mut d = Detector::new(1.0);
-        frames.iter().filter(|f| d.feed(f)).count()
+    fn ticks(frames: &[Vec<f32>]) -> Vec<usize> {
+        let mut p = Pulse::new(1.0);
+        frames.iter().enumerate().filter(|(_, f)| p.feed(f)).map(|(i, _)| i).collect()
     }
 
     #[test]
-    fn one_hit_per_drum_once_music_plays() {
-        // 120 bpm for 10 s, a kick and then a hi-hat: the first second
-        // only counts as music.
+    fn ticks_once_per_drum() {
+        // 120 bpm for 10 s, a kick and then a hi-hat.
         for at in [0..2, 6..8] {
-            let n = hits(&drums(600, 30, at));
-            assert!((17..=19).contains(&n), "{n} hits");
+            let t = ticks(&drums(600, 30, at, |_| false));
+            assert!((14..=17).contains(&t.len()), "{t:?}");
+            assert!(t.windows(2).all(|w| (29..=31).contains(&(w[1] - w[0]))), "{t:?}");
         }
     }
 
     #[test]
-    fn held_notes_and_silence_give_no_hits() {
-        assert_eq!(hits(&vec![vec![0.6; BANDS]; 600]), 0);
-        assert_eq!(hits(&vec![vec![0.0; BANDS]; 600]), 0);
+    fn keeps_time_through_missing_drums() {
+        // Every third drum missing: once the tempo has settled (4 s), the
+        // pulse ticks there anyway.
+        let t = ticks(&drums(600, 30, 0..BANDS, |k| k % 3 == 2));
+        let settled: Vec<usize> = t.into_iter().filter(|&i| i >= 240).collect();
+        assert!(settled.windows(2).all(|w| (29..=31).contains(&(w[1] - w[0]))), "{settled:?}");
+        assert!(settled.len() >= 11, "{settled:?}");
+    }
+
+    #[test]
+    fn held_notes_and_silence_give_no_ticks() {
+        assert!(ticks(&vec![vec![0.6; BANDS]; 600]).is_empty());
+        assert!(ticks(&vec![vec![0.0; BANDS]; 600]).is_empty());
     }
 
     #[test]
     fn a_short_sound_is_not_music() {
         let mut frames = vec![vec![0.0; BANDS]; 120];
-        frames.extend(drums(40, 20, 0..BANDS));
+        frames.extend(drums(40, 20, 0..BANDS, |_| false));
         frames.extend(vec![vec![0.0; BANDS]; 120]);
-        assert_eq!(hits(&frames), 0);
+        assert!(ticks(&frames).is_empty());
     }
 
     #[test]

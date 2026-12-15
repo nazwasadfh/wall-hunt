@@ -385,18 +385,22 @@ impl EyeRt {
         } else if w.scared {
             // Nothing has focus: dart from one spot to the next, mostly
             // near the edge of what the eye can see, now and then a quick
-            // look back close to the last one. While music plays, on its
-            // beat; the random timer waits until the hits stop.
-            if w.beat || w.t >= self.next_dart {
+            // look back close to the last one. While music plays, from
+            // side to side on its beat; the random timer waits until the
+            // beat stops.
+            if w.beat {
+                self.dart = self.beat_spot(self.dart, 0.65);
+                self.next_dart = w.t + BEAT_HOLD;
+            } else if w.t >= self.next_dart {
                 let a = self.rng.range(0.0, TAU);
                 let r = self.rng.range(0.55, 1.0);
                 let next = dir(a) * r;
-                self.dart = if !w.beat && self.rng.f() < 0.25 {
+                self.dart = if self.rng.f() < 0.25 {
                     (self.dart + vec2(self.rng.sym(0.35), self.rng.sym(0.35))).clamp_length_max(1.0)
                 } else {
                     next
                 };
-                self.next_dart = w.t + if w.beat { BEAT_HOLD } else { self.rng.range(0.12, 0.6) };
+                self.next_dart = w.t + self.rng.range(0.12, 0.6);
             }
             self.dart
         } else if w.eye_tracking && w.presence > 0.01 {
@@ -404,19 +408,11 @@ impl EyeRt {
         } else {
             // Idle: quick glances at random spots, held for a random
             // while; now and then back to the middle. While music plays,
-            // on its beat instead: a hit moves the eye, and the random
-            // timer waits until the hits stop.
+            // from side to side on its beat instead; the random timer
+            // waits until the beat stops.
             idle = true;
             if w.beat {
-                // Far enough from the last spot to read as a move.
-                let mut next = self.glance;
-                for _ in 0..4 {
-                    next = vec2(self.rng.sym(0.8), self.rng.sym(0.6)).clamp_length_max(1.0);
-                    if next.distance(self.glance) > 0.5 {
-                        break;
-                    }
-                }
-                self.glance = next;
+                self.glance = self.beat_spot(self.glance, 0.45);
                 self.next_glance = w.t + BEAT_HOLD;
                 self.on_beat = true;
             } else if w.t >= self.next_glance {
@@ -464,6 +460,14 @@ impl EyeRt {
             self.blink_age = 0.0;
             self.pupil = 0.0;
         }
+    }
+
+    /// Where to look on the next beat: the other side from `from`, at
+    /// least `reach` of the way out, at a random height, so the eye sways
+    /// with the music instead of jumping about.
+    fn beat_spot(&mut self, from: Vec2, reach: f32) -> Vec2 {
+        let side = if from.x > 0.0 { -1.0 } else { 1.0 };
+        vec2(side * self.rng.range(reach, reach + 0.35), self.rng.sym(0.45)).clamp_length_max(1.0)
     }
 
     /// Iris centre in eye units.
