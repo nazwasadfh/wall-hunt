@@ -344,20 +344,29 @@ const ACCENTS: [f32; BANDS] = [1.0, 1.0, 1.0, 1.0, 0.6, 0.4, 0.2, 0.0];
 /// same at any loudness: a song 10 dB softer keeps over 90% of its hits.
 const LOG_K: f32 = 3000.0;
 /// A hit: the weighted flux on that scale rises above this (times
-/// `threshold`). About 1.3 hits a second on a pop song, with the bass.
+/// `threshold`).
 const BAR: f32 = 0.03;
 /// A hit's strength: how much the weighted level rose, over the frames just
 /// before, mapped from this range onto 0 to 1.
 const RISE_SOFT: f32 = 0.02;
 const RISE_STRONG: f32 = 0.06;
-/// The bass on its own (the two lowest bands, 50 to 190 Hz): a bass note or
-/// a kick whose rise is lost among the other bands still makes a hit when
-/// the bass flux crosses this bar (divided by `bass`), with its strength
-/// from this range of bass rise.
+/// The bass on its own: the lowest bands (50 to 190 Hz), each by itself. Low
+/// notes take cava 5 to 8 frames to rise, so from one frame to the next
+/// there is little to see; what counts is how far the band has climbed from
+/// its last low, as the eye sees a bar jump. Above this much (divided by
+/// `bass`; about 1.75 times) it is a hit.
 const BASS_BANDS: usize = 2;
-const BASS_BAR: f32 = 0.045;
+const BASS_BAR: f32 = 0.07;
+/// A band must fall this far from its peak before it can hit again.
+const BASS_FALL: f32 = 0.03;
+/// Below this level (about 0.5% of full scale) a bass band is only noise.
+const BASS_FLOOR: f32 = 0.35;
+/// Strength of a bass hit: its climb from this range onto 0 to 1.
 const BASS_RISE_SOFT: f32 = 0.05;
 const BASS_RISE_STRONG: f32 = 0.15;
+/// A kick often reaches the drums' ear first and the bass a moment later:
+/// hits of different ears within this many frames (0.13 s) are one sound.
+const SAME_SOUND: u32 = 8;
 /// Frames before a hit that its rise is measured from.
 const RISE_FRAMES: usize = 4;
 /// Sound must go on this long to count as music (1 s).
@@ -367,53 +376,70 @@ const MUSIC_GAP: u32 = (RATE * 1.5) as u32;
 /// Below this level, in every band, it is silence.
 const QUIET: f32 = 0.0005;
 
-/// One way of hearing hits: a weighting of the bands, the bar its flux must
-/// cross, and the range its rise is rated in.
-struct Ear {
+/// Hears the drums: the flux of all the bands, weighted, against a bar.
+struct Drums {
     weights: [f32; BANDS],
-    /// None: this ear is off.
-    bar: Option<f32>,
-    soft: f32,
-    strong: f32,
+    bar: f32,
     /// Its weighted level over the last few frames.
     levels: std::collections::VecDeque<f32>,
-    /// This frame's flux and the rise of its level over the frames before.
-    flux: f32,
-    rise: f32,
+    /// Flux of the last frame.
+    last: f32,
+    /// The flux has fallen since the last hit.
+    armed: bool,
 }
 
-impl Ear {
-    fn new(weights: [f32; BANDS], bar: Option<f32>, soft: f32, strong: f32) -> Self {
-        Ear { weights, bar, soft, strong, levels: std::collections::VecDeque::with_capacity(RISE_FRAMES + 1), flux: 0.0, rise: 0.0 }
-    }
-
-    /// Takes a frame's bands on the log scale, and the previous frame's.
-    fn feed(&mut self, log: &[f32], prev: &[f32]) {
+impl Drums {
+    /// Takes a frame's bands on the log scale, and the previous frame's. A
+    /// hit gives its strength.
+    fn feed(&mut self, log: &[f32], prev: &[f32]) -> Option<f32> {
         let total = self.weights.iter().take(log.len()).sum::<f32>().max(1e-6);
         let level = log.iter().zip(self.weights).map(|(l, w)| l * w).sum::<f32>() / total;
-        self.flux = if prev.len() == log.len() {
+        let flux = if prev.len() == log.len() {
             log.iter().zip(prev).zip(self.weights).map(|((b, p), w)| (b - p).max(0.0) * w).sum::<f32>() / total
         } else {
             0.0
         };
         let before = self.levels.iter().copied().fold(f32::INFINITY, f32::min);
-        self.rise = if before.is_finite() { level - before } else { 0.0 };
         if self.levels.len() == RISE_FRAMES {
             self.levels.pop_front();
         }
         self.levels.push_back(level);
-    }
-
-    /// How far over its bar this frame's flux is: above 1 is a hit.
-    fn drive(&self) -> f32 {
-        self.bar.map_or(0.0, |b| self.flux / b)
-    }
-
-    fn strength(&self) -> f32 {
-        if self.bar.is_none() {
-            return 0.0;
+        if flux < self.last {
+            self.armed = true;
         }
-        ((self.rise - self.soft) / (self.strong - self.soft)).clamp(0.0, 1.0)
+        self.last = flux;
+        let rise = if before.is_finite() { level - before } else { 0.0 };
+        (self.armed && flux > self.bar).then(|| ((rise - RISE_SOFT) / (RISE_STRONG - RISE_SOFT)).clamp(0.0, 1.0))
+    }
+}
+
+/// Follows one bass band up from its lows and down from its peaks.
+struct BassBand {
+    bar: f32,
+    /// Climbing since a hit, until it falls from its peak.
+    up: bool,
+    /// The peak while `up`, else the low.
+    turn: f32,
+}
+
+impl BassBand {
+    fn feed(&mut self, level: f32) -> Option<f32> {
+        if self.up {
+            self.turn = self.turn.max(level);
+            if level < self.turn - BASS_FALL {
+                self.up = false;
+                self.turn = level;
+            }
+            return None;
+        }
+        self.turn = self.turn.min(level);
+        let climb = level - self.turn;
+        if climb <= self.bar || level <= BASS_FLOOR {
+            return None;
+        }
+        self.up = true;
+        self.turn = level;
+        Some(((climb - BASS_RISE_SOFT) / (BASS_RISE_STRONG - BASS_RISE_SOFT)).clamp(0.0, 1.0))
     }
 }
 
@@ -425,29 +451,27 @@ impl Ear {
 /// song, before a loud passage and after it. (A different song can differ:
 /// its mix is its own.)
 ///
-/// The bands go on a log scale (see `LOG_K`). Onset strength is the
-/// spectral flux on it: how much the bands rose since the last frame. Two
-/// ears listen: one to all the bands, weighed by `ACCENTS` towards the
-/// drums (or every band alike, with `follow = "all"`), and one to the bass
-/// alone (see `BASS_BAR`). A hit is the first frame where either flux
-/// crosses its bar, so the kick, the snare, bass notes and other strong
-/// accents count, and hi-hats, small notes, held notes and a steady bass
-/// line do not. Firing as it crosses, not at its peak, gains a frame. Hits
-/// come as unevenly as they do in the music: no tempo is imposed. Its
-/// strength is how much the level rose to it from the frames just before,
-/// the larger of the two ears.
+/// The bands go on a log scale (see `LOG_K`). Two ears listen. The drums'
+/// takes the spectral flux: how much the bands rose since the last frame,
+/// weighed by `ACCENTS` towards the kick and snare (or every band alike,
+/// with `follow = "all"`). The bass's takes how far each of the lowest
+/// bands climbed from its last low (see `BASS_BAR`). A hit is the first
+/// frame where either crosses its bar, so the kick, the snare, bass notes
+/// and other strong accents count, and hi-hats, small notes and held notes
+/// do not. Firing as it crosses, not at its peak, gains time. Hits come as
+/// unevenly as they do in the music: no tempo is imposed. A hit's strength
+/// is how much the level rose to it, the larger of the two ears.
 struct Hits {
-    ears: [Ear; 2],
+    drums: Drums,
+    /// Empty when `bass` is 0.
+    bass: Vec<BassBand>,
     /// Frames between hits, at least.
     min_gap: u32,
     /// The previous frame's bands on the log scale.
     prev: Vec<f32>,
-    /// How far over its bar the flux was last frame, of either ear.
-    last: f32,
-    /// The flux has fallen since the last hit.
-    armed: bool,
-    /// Frames since the last hit.
+    /// Frames since the last hit, and whether the bass alone gave it.
     since: u32,
+    by_bass: bool,
     /// Frames of sound so far, and of silence since it last sounded.
     sound: u32,
     quiet: u32,
@@ -461,19 +485,21 @@ impl Hits {
             Follow::Accents => ACCENTS,
             Follow::All => [1.0; BANDS],
         };
-        let mut bass = [0.0; BANDS];
-        bass[..BASS_BANDS].fill(1.0);
-        let bass_bar = (cfg.bass > 0.0).then(|| BASS_BAR * threshold / cfg.bass.min(3.0));
+        let bass = if cfg.bass > 0.0 { BASS_BANDS } else { 0 };
+        let bass_bar = BASS_BAR * threshold / cfg.bass.clamp(0.1, 3.0);
         Hits {
-            ears: [
-                Ear::new(weights, Some(BAR * threshold), RISE_SOFT, RISE_STRONG),
-                Ear::new(bass, bass_bar, BASS_RISE_SOFT, BASS_RISE_STRONG),
-            ],
+            drums: Drums {
+                weights,
+                bar: BAR * threshold,
+                levels: std::collections::VecDeque::with_capacity(RISE_FRAMES + 1),
+                last: 0.0,
+                armed: true,
+            },
+            bass: (0..bass).map(|_| BassBand { bar: bass_bar, up: false, turn: f32::INFINITY }).collect(),
             min_gap,
             prev: Vec::new(),
-            last: 0.0,
-            armed: true,
-            since: min_gap,
+            since: min_gap.max(SAME_SOUND),
+            by_bass: false,
             sound: 0,
             quiet: 0,
         }
@@ -494,23 +520,20 @@ impl Hits {
         }
         let norm = 1.0 / (1.0 + LOG_K).ln();
         let log: Vec<f32> = bands.iter().map(|&b| (1.0 + LOG_K * b).ln() * norm).collect();
-        for ear in &mut self.ears {
-            ear.feed(&log, &self.prev);
-        }
+        let drums = self.drums.feed(&log, &self.prev);
+        // Every band is fed, also after one of them hit.
+        let bass = self.bass.iter_mut().zip(&log).filter_map(|(b, &l)| b.feed(l)).reduce(f32::max);
         self.prev = log;
 
-        let drive = self.ears.iter().map(Ear::drive).fold(0.0, f32::max);
-        if drive < self.last {
-            self.armed = true;
-        }
-        self.last = drive;
-        let hit = self.armed && drive > 1.0 && self.since >= self.min_gap;
-        if !hit {
+        let strength = drums.into_iter().chain(bass).reduce(f32::max)?;
+        let by_bass = drums.is_none();
+        let gap = if by_bass != self.by_bass { self.min_gap.max(SAME_SOUND) } else { self.min_gap };
+        if self.since < gap {
             return None;
         }
-        self.armed = false;
+        self.drums.armed = false;
         self.since = 0;
-        let strength = self.ears.iter().map(Ear::strength).fold(0.0, f32::max);
+        self.by_bass = by_bass;
         (self.sound >= MUSIC_AFTER).then_some(strength)
     }
 }
@@ -590,7 +613,7 @@ mod tests {
         cfg.follow = Follow::Accents;
         // Only the kick's bands count, so every hit is the kick.
         let mut h = Hits::new(&cfg);
-        h.ears[0].weights = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        h.drums.weights = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let all: Vec<(usize, f32)> = frames.iter().enumerate().filter_map(|(i, f)| h.feed(f).map(|s| (i, s))).collect();
         let (before, after) = (kick(&all, 60, 240), kick(&all, 540, 600));
         assert!(!before.is_empty() && !after.is_empty(), "{all:?}");
@@ -612,11 +635,20 @@ mod tests {
     }
 
     #[test]
-    fn a_bass_note_alone_is_a_hit_unless_bass_is_off() {
-        // The two lowest bands rise by 1.6 times (about 4 dB): too little
-        // among all the bands, enough for the bass on its own.
-        let notes = drums(600, 30, 0..2, 0.2, |_| 1.6);
-        assert!(hits_with(&Config { bass: 1.0, ..Config::default() }, &notes).len() >= 17);
+    fn a_slow_bass_note_is_a_hit_unless_bass_is_off() {
+        // The lowest band doubles over 6 frames, as cava shows a bass note:
+        // too slow for the drums' ear.
+        let notes: Vec<Vec<f32>> = (0..600)
+            .map(|i| {
+                let k = (i % 30) as f32;
+                let rise = if k < 6.0 { (k + 1.0) / 6.0 } else { (1.0 - (k - 6.0) / 15.0).max(0.0) };
+                let mut v = vec![0.1; BANDS];
+                v[0] = 0.1 * (1.0 + rise);
+                v
+            })
+            .collect();
+        let on = hits(&notes);
+        assert!((17..=19).contains(&on.len()), "{on:?}");
         assert!(hits_with(&Config { bass: 0.0, ..Config::default() }, &notes).is_empty());
     }
 

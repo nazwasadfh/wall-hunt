@@ -469,15 +469,15 @@ the output before the volume control.
 The bands go on a log scale, like decibels, down to about -70 dB. On it a
 louder or softer song only shifts every level by the same amount, so a
 song mastered 10 dB softer still keeps over 90% of its hits, as strong.
-A hit is the first frame where the spectral flux (how much the bands rose
-since the last frame) crosses a fixed bar, measured two ways at once: over
-all the bands, counting the kick and snare bands fully and the top ones
-little or not at all, and over the bass alone (50 to 190 Hz), so a bass
-note or a kick lost in a busy mix still counts. That gives about 1.3 hits a
-second on a pop song, and 2.5 to 3.5 on folk dance and hardstyle. The kick,
-the snare, bass notes and other strong accents give hits; hi-hats, small
-notes, held notes and a steady bass line do not. A hit's strength is how
-much the level rose to it from the frames just before. Sound must go on for
+Two detectors listen at once, and a hit is the first frame where either
+crosses its fixed bar. The drums' takes the spectral flux: how much the
+bands rose since the last frame, counting the kick and snare bands fully
+and the top ones little or not at all. The bass's follows each of the two
+lowest bands (50 to 190 Hz) from its last low, the way a bar jumps in cava:
+low notes take 5 to 8 frames to rise, too slowly for the first one. Between
+them they caught 57 to 83% of the bass notes on three recordings, at 2.7 to
+4.4 hits a second. Hi-hats, small notes and held notes give no hits. A
+hit's strength is how much the level rose to it. Sound must go on for
 a second before it counts as music, so a notification does not move the
 eye. cava itself adds about 25 ms.
 
@@ -496,7 +496,7 @@ Settings, in section `[music]` of `~/.config/wall-hunt/config.toml`:
 | `source` | `""` | cava's input source; empty is what plays on the default output |
 | `low`, `high` | `50`, `10000` | the band cava listens to, in Hz; `40`, `150` follows only the bass |
 | `follow` | `"accents"` | which sounds move the eye: `"accents"` (kick, snare, other strong hits) or `"all"` (also hi-hats, cymbals and small notes) |
-| `bass` | `1.0` | how readily the bass on its own (50 to 190 Hz: bass notes, a kick lost in the mix) makes a hit; higher catches softer bass notes, `0` lets the bass count only among the other bands |
+| `bass` | `1.0` | how readily the bass on its own (50 to 190 Hz) makes a hit; higher catches softer bass notes, lower (`0.5`) only the big jumps, `0` lets the bass count only among the other bands |
 | `threshold` | `1.0` | scales the fixed bar a hit must cross; higher takes only the strongest hits, lower catches softer ones (try `0.7` for quiet acoustic music) |
 | `min_gap` | `0.05` | hits closer together than this many seconds count as one; `0.05` (3 frames) is the shortest that never splits one sound into two hits; raise it for calmer movement |
 | `scared` | `true` | move on the hits during the frightened search; `false` keeps it darting at random |

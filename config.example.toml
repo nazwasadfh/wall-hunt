@@ -83,8 +83,8 @@ high = 10000
 follow = "accents"
 
 # How readily the bass alone (50-190 Hz: bass notes, a kick lost in the mix)
-# makes a hit: 1 = default, higher catches softer bass notes, 0 leaves the
-# bass to count only among the other bands.
+# makes a hit: 1 = default, higher catches softer bass notes, lower (0.5)
+# only the big jumps, 0 leaves the bass to count only among the other bands.
 bass = 1.0
 
 # Scales the fixed bar a hit must cross: 1 = default, higher takes only the
