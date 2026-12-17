@@ -47,7 +47,7 @@ pub struct MusicFx {
 
 impl Default for MusicFx {
     fn default() -> Self {
-        MusicFx { scared: true, idle: true, reach: 0.6, settle: 0.3, pupil: 0.45, hold: 4.0 }
+        MusicFx { scared: true, idle: true, reach: 0.6, settle: 0.3, pupil: 0.15, hold: 4.0 }
     }
 }
 

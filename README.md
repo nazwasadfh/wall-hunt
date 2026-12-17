@@ -222,13 +222,14 @@ source = ""               # cava's input source; "" = what plays on the default 
 low = 50                  # band cava listens to, Hz
 high = 10000
 follow = "accents"        # "accents" (kick, snare) or "all" (also hi-hats, small notes)
+bass = 1.0                # how readily the bass alone makes a hit; 0 = off
 threshold = 1.0           # how strong a hit must be; higher = only the strongest
 min_gap = 0.05            # seconds between hits, at least
 scared = true             # move on the hits in the frightened search
 idle = true               # and in idle glances
 reach = 0.6               # how far out the weakest hit throws the eye, 0..1
 settle = 0.3              # how far it settles back after a hit, 0..0.9
-pupil = 0.45              # pupil kick on a full-strength hit, 0..1; 0 = off
+pupil = 0.15              # pupil kick on a full-strength hit, 0..1; 0 = off
 hold = 4.0                # seconds without a hit before random glances return
 ```
 
@@ -469,14 +470,16 @@ The bands go on a log scale, like decibels, down to about -70 dB. On it a
 louder or softer song only shifts every level by the same amount, so a
 song mastered 10 dB softer still keeps over 90% of its hits, as strong.
 A hit is the first frame where the spectral flux (how much the bands rose
-since the last frame, counting the kick and snare bands fully, the top
-ones little or not at all) rises above a fixed bar, at most about 6 a
-second: about 2 a second on a pop song. The kick, the snare and other
-strong accents give hits; hi-hats, small notes, held notes and a steady
-bass line do not. A hit's strength is how much the level rose to it from
-the frames just before. Sound must go on for a second before it counts as
-music, so a notification does not move the eye. cava itself adds about
-25 ms.
+since the last frame) crosses a fixed bar, measured two ways at once: over
+all the bands, counting the kick and snare bands fully and the top ones
+little or not at all, and over the bass alone (50 to 190 Hz), so a bass
+note or a kick lost in a busy mix still counts. That gives about 1.3 hits a
+second on a pop song, and 2.5 to 3.5 on folk dance and hardstyle. The kick,
+the snare, bass notes and other strong accents give hits; hi-hats, small
+notes, held notes and a steady bass line do not. A hit's strength is how
+much the level rose to it from the frames just before. Sound must go on for
+a second before it counts as music, so a notification does not move the
+eye. cava itself adds about 25 ms.
 
 cava runs only while the wallpaper draws: it stops about 3 seconds after
 the wallpaper is paused or covered, and starts again when it draws. It
@@ -493,13 +496,14 @@ Settings, in section `[music]` of `~/.config/wall-hunt/config.toml`:
 | `source` | `""` | cava's input source; empty is what plays on the default output |
 | `low`, `high` | `50`, `10000` | the band cava listens to, in Hz; `40`, `150` follows only the bass |
 | `follow` | `"accents"` | which sounds move the eye: `"accents"` (kick, snare, other strong hits) or `"all"` (also hi-hats, cymbals and small notes) |
+| `bass` | `1.0` | how readily the bass on its own (50 to 190 Hz: bass notes, a kick lost in the mix) makes a hit; higher catches softer bass notes, `0` lets the bass count only among the other bands |
 | `threshold` | `1.0` | scales the fixed bar a hit must cross; higher takes only the strongest hits, lower catches softer ones (try `0.7` for quiet acoustic music) |
 | `min_gap` | `0.05` | hits closer together than this many seconds count as one; `0.05` (3 frames) is the shortest that never splits one sound into two hits; raise it for calmer movement |
 | `scared` | `true` | move on the hits during the frightened search; `false` keeps it darting at random |
 | `idle` | `true` | move on the hits during idle glances; `false` keeps them random |
 | `reach` | `0.6` | how far out the weakest hit throws the eye, 0 to 1; the strongest throw it all the way, and the frightened search goes 0.1 further |
 | `settle` | `0.3` | share of the way back towards the middle the eye settles after a hit as its sound fades, 0 to 0.9; `0` holds it still |
-| `pupil` | `0.45` | how much wider a full-strength hit kicks the pupil, 0 to 1; `0` turns the kick off |
+| `pupil` | `0.15` | how much wider a full-strength hit kicks the pupil, 0 to 1; `0` turns the kick off |
 | `hold` | `4.0` | seconds without a hit before the eye looks around at random again |
 
 Every key takes effect within a second of saving the file, without a

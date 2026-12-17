@@ -82,6 +82,11 @@ high = 10000
 #   "all"      every hit, also hi-hats, cymbals and small notes
 follow = "accents"
 
+# How readily the bass alone (50-190 Hz: bass notes, a kick lost in the mix)
+# makes a hit: 1 = default, higher catches softer bass notes, 0 leaves the
+# bass to count only among the other bands.
+bass = 1.0
+
 # Scales the fixed bar a hit must cross: 1 = default, higher takes only the
 # strongest hits, lower catches softer ones (try 0.7 for quiet acoustic
 # music).
@@ -107,7 +112,7 @@ settle = 0.3
 
 # How much wider a hit of full strength kicks the pupil, 0 to 1. 0 turns
 # the kick off.
-pupil = 0.45
+pupil = 0.15
 
 # Seconds without a hit before the eye looks around at random again.
 hold = 4.0
